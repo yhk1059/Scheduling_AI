@@ -1515,9 +1515,10 @@ export function ScheduleGrid({
           {legendAside}
         </div>
       )}
-      <div className="overflow-x-auto">
+      {/* 넓힌 표는 화면 높이 안에서 세로로도 스크롤해 날짜 머리 행을 위에 붙여 둔다(가로 스크롤 상자 안이라 페이지 기준 sticky는 듣지 않는다) */}
+      <div className={fluid ? "max-h-[calc(100dvh-12rem)] overflow-auto" : "overflow-x-auto"}>
         <div className={`flex flex-col gap-0.5 ${fluid ? "w-full" : "w-max"}`} style={fluid ? { minWidth } : undefined}>
-          <div className={rowClass} style={grid}>
+          <div className={`${rowClass} ${fluid ? "sticky top-0 z-10 bg-white pb-1" : ""}`} style={grid}>
             <span className="flex items-end text-xs font-medium text-muted">이름</span>
             {pdays.map(({ day: d, weekday: w }) => (
               <DayHead key={d} label={dayHeader(period, d)} weekday={w} holiday={holidays.includes(d)} weekend={isWeekend(d)} today={d === todayDay} marked={d === markedDay} />

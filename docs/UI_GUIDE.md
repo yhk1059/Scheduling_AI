@@ -204,11 +204,11 @@
 
 | 단계·코드 | 토큰 | 값 |
 |------|------|------|
-| 0 (기본 A 오픈) | `bg-shift-0 text-shift-0-ink` | `#E4EAF3` / `#2F4A73` |
+| 0 (기본 A 오픈) | `bg-shift-0 text-shift-0-ink` | `#DAE6F7` / `#24487A` |
 | 1 | `bg-shift-1 text-shift-1-ink` | `#E2EDF1` / `#2D5866` |
 | 2 (기본 M 미들) | `bg-shift-2 text-shift-2-ink` | `#E3EEE6` / `#2F5E43` |
 | 3 | `bg-shift-3 text-shift-3-ink` | `#F5E6E8` / `#8A3B45` |
-| 4 (기본 C 마감) | `bg-shift-4 text-shift-4-ink` | `#ECE8F1` / `#54456F` |
+| 4 (기본 C 마감) | `bg-shift-4 text-shift-4-ink` | `#EBDDF3` / `#5B3E80` |
 | 근무조를 합친 코드(더블 AC 등) | `bg-shift-4 text-shift-4-ink` | |
 | O 휴무 | 글자 없음. `bg-page` (흰 표 위에서 거의 보이지 않게) | `#F5F4F0` |
 | 근무 형태에 없는 코드 | `bg-pressed text-ink`. 3자 코드는 `text-[11px]` | |
@@ -469,11 +469,11 @@ relative w-[30px] h-7 rounded-lg inline-flex items-center justify-center font-mo
 - 간격: 카드 사이 `gap-5`~`gap-6`, 앱 화면 섹션 사이 `gap-6`, 카드 안 `gap-2.5`~`gap-3.5`
 - 묶음: 관련된 입력과 버튼은 같은 카드 안에 붙여 둔다. 서로 다른 일은 카드를 나눈다. 카드 안의 간격은 카드 사이 간격보다 항상 좁다
 - 위계: 화면마다 페이지 제목은 하나다. 화면을 위에서부터 읽으면 "지금 상태 → 할 일 → 결과" 순서가 되게 놓는다. 할 일 영역(강조 바탕 패널)은 한 화면에 하나다
-- 앱 상단 바: `min-h-16`, `sm:sticky bg-white/85 backdrop-blur-md border-b border-line`. 왼쪽 워드마크(홈 링크) + 세로 구분선 + 매장 이름(`text-sm font-medium`) + 근무표 주기(`text-[13px] text-muted`, "1주 단위"). 오른쪽 저장 상태 + 계정(아바타 24 `rounded-full bg-accent-soft text-accent` 성 한 글자 + 이메일 + 메뉴 화살표). 스테퍼는 두지 않는다
+- 앱 상단 바: `min-h-16`, `sm:sticky bg-page border-b border-line`(불투명, blur 없음). 왼쪽 워드마크(홈 링크) + 세로 구분선 + 매장 이름(`text-sm font-medium`) + 근무표 주기(`text-[13px] text-muted`, "1주 단위"). 오른쪽 저장 상태 + 계정(아바타 24 `rounded-full bg-accent-soft text-accent` 성 한 글자 + 이메일 + 메뉴 화살표). 스테퍼는 두지 않는다
 - 탭 줄: 상단 바와 같은 띠 안, 알약 모양 탭(선택됨 `bg-ink text-white`, 나머지 `text-body hover:bg-soft`), [매장 설정] [근무표]. 로그인 화면과 매장 준비에서는 숨긴다
 - 근무표·통계 표는 `overflow-x-auto` 상자 안에 둔다. 표를 줄이거나 셀을 30px보다 작게 만들지 않는다
 - 랜딩 페이지
-  - 상단 바: `sticky bg-white/85 backdrop-blur-xl border-b`, 워드마크 + 오른쪽 Text [사용 방법](`#how`) + Text [데모 영상](영상 대화상자) + Primary [로그인]
+  - 상단 바: `sticky bg-page border-b`(불투명, blur 없음), 워드마크 + 오른쪽 Text [사용 방법](`#how`) + Text [데모 영상](영상 대화상자) + Primary [로그인]
   - 히어로: 위아래 배치. 점 배경 위에 큰 제목 "Scheduling AI" 한 줄(`clamp(52px, 7.4vw, 104px)`, "AI"는 `text-accent`, 스티커 없음), 그 아래 설명(`text-lg sm:text-xl`, `max-w-[640px]`)과 [내 매장으로 시작하기] PrimaryXl(`/app`) + [체험하기] SecondaryXl(`/demo`). 제목·설명·CTA는 가운데 정렬이다. 이어서 창 프레임(`hero-window`, 그림자) 위쪽에 탭 줄(`hero-tabs`, 회색 띠): [가능 시간 받기] [말로 근무표 만들기] [확정 후 바꾸기]. 선택된 탭은 흰 면 + 위 2px 강조색 선으로 창 본문에 이어진다. 처음에는 [말로 근무표 만들기](움직임 시퀀스)가 열린다. 탭은 `role="tablist"`, 화살표·Home·End로 옮긴다. 장면은 모두 샘플 데이터의 정적 화면이다: 가능 시간 받기는 최지훈이 칠한 한 주 + 직원 링크 카드(제출 4/5명), 확정 후 바꾸기는 "최지훈 4~6일 병가" 입력 바 + 요청 카드 + 운영 중 근무표(지난 날짜 잠금, 바뀐 칸 주황 테두리). 모바일에서는 탭 아이콘을 숨긴다
   - 섹션: `py-16 lg:py-28 border-t border-line`, 아이브로우 "01 · 이런 적 있죠?" + 제목 `text-[32px] lg:text-[52px] font-bold` + 설명 16px(`max-w-[640px]`)
   - 01 이런 적 있죠?: 왼쪽은 손으로 짠 엑셀 근무표(고친 칸 주황 ①, 깨진 칸 빨강 ②)와 설명, 오른쪽은 회색 면 안의 매니저·직원 말풍선 3개(글자만, 실제 서비스 로고 없음). 말풍선마다 "스케줄링 AI에서는" 한 줄을 단다. 행위자 칩(AI·계산 엔진·사람)은 두지 않는다

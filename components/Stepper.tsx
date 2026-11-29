@@ -23,11 +23,7 @@ export default function Stepper<S extends number>({
         const step = (i + 1) as S;
         const active = step === current;
         const done = !active && step <= reached;
-        const status = active
-          ? { text: "지금 단계", dot: "bg-accent", ink: "text-accent" }
-          : done
-            ? { text: "완료", dot: "bg-ok", ink: "text-ok" }
-            : { text: "다음 단계", dot: "bg-line-strong", ink: "text-muted" };
+        const status = active ? "지금 단계" : done ? "완료" : "다음 단계";
         return (
           <li key={step}>
             <button
@@ -35,7 +31,7 @@ export default function Stepper<S extends number>({
               disabled={!done}
               onClick={() => onSelect(step)}
               aria-current={active ? "step" : undefined}
-              className={`flex h-full w-full flex-col items-start gap-1.5 rounded-xl px-2.5 py-2 text-left sm:rounded-2xl sm:px-4 sm:py-3.5 transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default ${
+              className={`flex h-full w-full flex-col items-start gap-1.5 rounded-xl px-2.5 py-2 text-left sm:rounded-2xl sm:px-4 sm:py-2.5transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default ${
                 active
                   ? "bg-soft shadow-[inset_0_0_0_1.5px_var(--color-ink)]"
                   : "bg-white shadow-[inset_0_0_0_1px_var(--color-line)] enabled:hover:bg-soft enabled:active:bg-pressed"
@@ -61,10 +57,8 @@ export default function Stepper<S extends number>({
               </span>
               {/* 좁은 화면에서는 단계 이름만 한 줄로 보여 근무표가 먼저 보이게 한다 */}
               {notes?.[i] && <span className="text-base font-bold tracking-[-0.02em] text-ink max-sm:hidden">{notes[i]}</span>}
-              <span className={`flex items-center gap-1.5 text-xs font-semibold max-sm:sr-only ${status.ink}`}>
-                <span aria-hidden="true" className={`size-[7px] rounded-full ${status.dot}`} />
-                {status.text}
-              </span>
+              {/* 상태는 번호·체크 표시와 테두리로 보이므로 글자 줄은 화면 읽기용으로만 남겨 타일 높이를 줄인다 */}
+              <span className="sr-only">{status}</span>
             </button>
           </li>
         );
@@ -76,7 +70,7 @@ export default function Stepper<S extends number>({
 /** 단계 화면 아래에 붙는 바: 진행도(있으면) + 안내 왼쪽, 이전·다음 같은 행동 오른쪽. */
 export function StepBar({ current, total, caption, children }: { current?: number; total?: number; caption: ReactNode; children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-30 -mx-4 border-t border-line bg-white/85 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
+    <div className="sticky bottom-0 z-30 -mx-4 border-t border-line bg-white px-4 py-3 sm:-mx-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {current !== undefined && total !== undefined ? (
           <div className="hidden items-center gap-3 sm:flex">

@@ -135,7 +135,7 @@ function Bullets({ items }: { items: string[] }) {
 export default function HowPage() {
   return (
     <div className="landing flex flex-1 flex-col">
-      <header className="sticky top-0 z-40 border-b border-line bg-page/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-line bg-page">
         <div className={`${container} flex min-h-16 flex-wrap items-center justify-between gap-3 py-2`}>
           <Wordmark size="bar" href="/" />
           <nav aria-label="주요 메뉴" className="flex items-center gap-2 sm:gap-4">

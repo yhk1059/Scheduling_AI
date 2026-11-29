@@ -40,16 +40,16 @@
   --color-changed: #FF7A1A;
   --color-changed-ink: #2B1100;
   /* 근무조 색 단계(시작 시각 순). 기본 오픈·미들·마감은 0·2·4 */
-  --color-shift-0: #E4EAF3;
-  --color-shift-0-ink: #2F4A73;
+  --color-shift-0: #DAE6F7;
+  --color-shift-0-ink: #24487A;
   --color-shift-1: #E2EDF1;
   --color-shift-1-ink: #2D5866;
   --color-shift-2: #E3EEE6;
   --color-shift-2-ink: #2F5E43;
   --color-shift-3: #F5E6E8;
   --color-shift-3-ink: #8A3B45;
-  --color-shift-4: #ECE8F1;
-  --color-shift-4-ink: #54456F;
+  --color-shift-4: #EBDDF3;
+  --color-shift-4-ink: #5B3E80;
 }
 
 body {
