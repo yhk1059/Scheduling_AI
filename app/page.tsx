@@ -232,7 +232,7 @@ export default function Home() {
             <h1>
               Scheduling <span className="text-accent">AI</span>
             </h1>
-            <p className="mx-auto max-w-[640px] text-lg leading-relaxed text-body sm:text-xl">직원은 링크로 가능 시간을 적고, 조건은 평소 말투로 적으세요. 근무표는 버튼 한 번에 나와요.</p>
+            <p className="mx-auto max-w-[640px] text-lg leading-relaxed text-balance text-body sm:text-xl">매장 조건만 말하면, 근무표는 알아서 짜 드려요.</p>
             <div className="mt-8 flex flex-wrap justify-center gap-2.5">
               <Link href="/app" className={ui.primaryXl}>내 매장으로 시작하기</Link>
               <Link href="/demo" className={ui.secondaryXl}>체험하기</Link>
