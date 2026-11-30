@@ -9,12 +9,13 @@ import { getAvailability, getAvailabilityRoster, submitAvailability, type Availa
 
 import { ui } from "./ui";
 import EmployeeSchedule from "./EmployeeSchedule";
+import MobileCalendar from "./MobileCalendar";
 import Wordmark from "./Wordmark";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const DAYS_PER_PAGE = 7;
 const SLOTS = Array.from({ length: SLOT_COUNT }, (_, i) => i);
-export const PAGE = "mx-auto flex w-full max-w-[1360px] px-10";
+export const PAGE = "mx-auto flex w-full max-w-[1360px] px-4 min-[768px]:px-10";
 const HEAD_HEIGHT = 44;
 /** 머리 행 + 칸 16px × 36 + 테두리. 화면이 이보다 낮으면 칸이 14px까지 줄어든다. */
 const CALENDAR_MAX_HEIGHT = HEAD_HEIGHT + 16 * SLOT_COUNT + 2;
@@ -113,12 +114,10 @@ function NamePicker({ roster, onPick }: { roster: AvailabilityRoster; onPick: (e
         </h1>
         <span className="font-mono text-sm text-muted">{formatRange(range)}</span>
       </header>
-      {roster.locked ? (
+      {roster.locked && (
         <p role="status" className="text-sm text-body">
           확정된 근무표예요. 내 이름을 고르면 근무표를 볼 수 있어요
         </p>
-      ) : (
-        <p className="text-sm text-warn md:hidden">PC에서 입력해 주세요. 휴대폰에서는 드래그할 수 없어요</p>
       )}
       <section className="flex flex-col gap-3">
         <h2 className={ui.sectionTitle}>내 이름을 골라 주세요</h2>
@@ -177,6 +176,23 @@ function EmployeeForm({ token, shifts, onBack }: { token: string; shifts: Roster
   return <LoadMessage kind={load.kind} onRetry={() => setAttempt((n) => n + 1)} />;
 }
 
+function useDesktopCalendar() {
+  const [desktop, setDesktop] = useState(true);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 768px)");
+    const update = () => setDesktop(query.matches);
+    query.addEventListener("change", update);
+    const frame = window.requestAnimationFrame(update);
+    return () => {
+      query.removeEventListener("change", update);
+      window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  return desktop;
+}
+
 function Calendar({
   token,
   link,
@@ -190,6 +206,7 @@ function Calendar({
   onGone: () => void;
   onBack: () => void;
 }) {
+  const desktop = useDesktopCalendar();
   const range = { start_date: link.period_start, length: link.period_length };
   const days = periodDays(range);
   const pages = Math.ceil(days.length / DAYS_PER_PAGE);
@@ -199,6 +216,10 @@ function Calendar({
   const [cells, setCells] = useState(() => cellsFromSlots(link.slots));
   const [locked, setLocked] = useState(link.locked);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const updateCells = (next: Set<string>) => {
+    setCells(next);
+    setStatus("idle");
+  };
   // 드래그 중: 시작할 때의 칸과 시작 칸. 지나간 범위(시작 열~지금 열 × 시작 칸~지금 칸)는 언제나 base에서 다시 계산한다
   const drag = useRef<{ base: Set<string>; startDate: string; start: number } | null>(null);
   const [dragSpan, setDragSpan] = useState<{ fromCol: number; toCol: number; start: number; end: number } | null>(null);
@@ -223,8 +244,7 @@ function Calendar({
     const date = shown[col].date;
     drag.current = { base: cells, startDate: date, start: slot };
     setDragSpan({ fromCol: col, toCol: col, start: slot, end: slot });
-    setCells(applyDrag(cells, [date], slot, slot));
-    setStatus("idle");
+    updateCells(applyDrag(cells, [date], slot, slot));
   };
   const moveDrag = (col: number, slot: number) => {
     const d = drag.current;
@@ -237,12 +257,10 @@ function Calendar({
     setCells(applyDrag(d.base, dates, d.start, slot));
   };
   const copyToAll = (date: string) => {
-    setCells(copyDay(cells, date, days.map((d) => d.date)));
-    setStatus("idle");
+    updateCells(copyDay(cells, date, days.map((d) => d.date)));
   };
   const toggle = (date: string, slot: number) => {
-    setCells(applyDrag(cells, [date], slot, slot));
-    setStatus("idle");
+    updateCells(applyDrag(cells, [date], slot, slot));
   };
 
   const submit = async () => {
@@ -260,6 +278,24 @@ function Calendar({
       setStatus("error");
     }
   };
+
+  if (!desktop) {
+    return (
+      <MobileCalendar
+        topLine={<TopLine />}
+        link={link}
+        days={days}
+        shifts={shifts}
+        cells={cells}
+        onCells={updateCells}
+        locked={locked}
+        status={status}
+        onSubmit={() => void submit()}
+        onCopy={copyToAll}
+        onBack={onBack}
+      />
+    );
+  }
 
   const paintedDays = new Set([...cells].map((key) => key.split("@")[0])).size;
 
