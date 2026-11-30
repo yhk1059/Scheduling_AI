@@ -1,6 +1,6 @@
 // docs/BROWSER_TEST_SCENARIOS.md S5~S13(데모 저니 1~7), S19. 매장 준비부터 직원 입력과 첫 근무표까지 앞 시나리오의 상태를 이어받는 하나의 흐름이라
 // 페이지 하나를 공유하며 순서대로 돈다. LLM은 mock하지 않는다(ADR-013).
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, devices, expect, type Page, test } from "@playwright/test";
 
 import { ruleShape } from "../lib/rules";
 import type { PeriodRange } from "../lib/period";
@@ -51,6 +51,8 @@ import {
   openStats,
   prepareSummary,
   summaryText,
+  T0,
+  trackProblems,
 } from "./test-helpers";
 
 const WEEK: PeriodRange = { start_date: "2026-11-02", length: 7 };
@@ -383,6 +385,90 @@ test("S7. 직원 화면: 드래그 입력과 제출", async ({ browser }) => {
   await expect(parkCard.getByText("미제출", { exact: true })).toHaveCount(0);
   await expect(parkCard.getByRole("button")).toHaveCount(0);
   await expectNoDevTerms(page, "① 가능 시간(직원별 가능 시간)");
+});
+
+test("S7-b. 직원 화면: 휴대폰 입력과 제출", async ({ browser }) => {
+  const mobile = await browser.newContext({ ...devices["Pixel 7"], locale: "ko-KR", timezoneId: "Asia/Seoul" });
+  try {
+    const p = await mobile.newPage();
+    await p.clock.setFixedTime(T0);
+    const mobileProblems = trackProblems(p);
+    const button = (name: string) => p.getByRole("button", { name, exact: true });
+    const dates = p.getByRole("tablist", { name: "날짜" }).getByRole("tab");
+    const selectedDay = p.getByRole("tab", { selected: true });
+    const slots = p.getByRole("button", { name: /^11월 \d+일 \d{2}:\d{2}~\d{2}:\d{2}$/ });
+    const painted = slots.and(p.getByRole("button", { pressed: true }));
+
+    await p.goto(shareLink);
+    await expect(p.getByRole("heading", { name: "내 이름을 골라 주세요" })).toBeVisible();
+    await expectNoDevTerms(p, "직원 화면(휴대폰 이름 고르기)");
+    await button("김철수 제출함").tap();
+    await button("이어서 고치기").tap();
+    await expect(p.getByRole("heading", { name: "한강 카페 · 김철수님" })).toBeVisible();
+    const width = await p.evaluate(() => document.documentElement.scrollWidth);
+    expect(width, "가로 스크롤 없음").toBeLessThanOrEqual(devices["Pixel 7"].viewport.width);
+    await expect(p.getByText(/PC에서 입력해 주세요/)).toHaveCount(0);
+    await expect(dates).toHaveText(["월 11/2", "화 11/3", "수 11/4", "목 11/5", "금 11/6", "토 11/7", "일 11/8"]);
+    await expect(selectedDay).toHaveAccessibleName("월 11/2");
+    await expect(slots).toHaveCount(36);
+    await expect(painted).toHaveCount(28);
+
+    await p.getByRole("tab", { name: "화 11/3" }).tap();
+    await expect(selectedDay).toHaveAccessibleName("화 11/3");
+    await button("종일").tap();
+    await expect(painted).toHaveCount(36);
+    await button("종일").tap();
+    await expect(painted).toHaveCount(0);
+
+    const open = button("A 오픈 09:00~15:00");
+    await open.tap();
+    await expect(open).toHaveAttribute("aria-pressed", "true");
+    await expect(painted).toHaveCount(12);
+    await open.tap();
+    await expect(open).toHaveAttribute("aria-pressed", "false");
+    await expect(painted).toHaveCount(0);
+
+    const rangeStart = button("11월 3일 12:00~12:30");
+    await rangeStart.tap();
+    await expect(p.getByText("끝 칸을 눌러 주세요 · 시작 12:00")).toBeVisible();
+    await button("11월 3일 22:30~23:00").tap();
+    await expect(painted).toHaveCount(22);
+    await rangeStart.tap();
+    await button("11월 3일 13:30~14:00").tap();
+    await expect(painted).toHaveCount(18);
+    await expect(painted.first()).toHaveAccessibleName("11월 3일 14:00~14:30");
+    await expect(painted.last()).toHaveAccessibleName("11월 3일 22:30~23:00");
+
+    // 전일 제출에 없는 칸을 골라야 다음 날에 복사된 것을 확인할 수 있다.
+    const extraSlot = button("11월 3일 23:00~23:30");
+    await extraSlot.tap();
+    await expect(extraSlot).toHaveAttribute("aria-pressed", "false");
+    await extraSlot.tap();
+    await expect(extraSlot).toHaveAttribute("aria-pressed", "true");
+    await expect(painted).toHaveCount(19);
+    await expectNoDevTerms(p, "직원 화면(휴대폰 입력)");
+
+    await button("이 날을 모든 날에 복사").tap();
+    await p.getByRole("tab", { name: "수 11/4" }).tap();
+    await expect(button("11월 4일 23:00~23:30")).toHaveAttribute("aria-pressed", "true");
+    await expect(painted).toHaveCount(29);
+
+    try {
+      await button("제출").tap();
+      await expect(p.getByText("제출했어요. 이 링크로 다시 고칠 수 있어요")).toBeVisible();
+      const kim = (await linkRows(WEEK.start_date)).find((row) => row.employee_name === "김철수");
+      expect(kim?.slots["2026-11-03"]).toEqual([["14:00", "23:30"]]);
+      await expectNoDevTerms(p, "직원 화면(휴대폰 제출 뒤)");
+      await expectNoProblems(p, mobileProblems);
+    } finally {
+      // 제출 뒤 검증에 실패해도 S8 이후에서 쓰는 전일 가능 시간을 복원한다.
+      await submitFullDay(WEEK, EMPLOYEE_COUNT, ["박민수"]);
+      const kim = (await linkRows(WEEK.start_date)).find((row) => row.employee_name === "김철수");
+      expect(kim?.slots).toEqual(fullDaySlots(WEEK));
+    }
+  } finally {
+    await mobile.close();
+  }
 });
 
 test("S8. ② 매장 조건", async () => {
