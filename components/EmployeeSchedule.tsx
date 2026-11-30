@@ -74,7 +74,7 @@ function ScheduleView({ schedule, name, onBack }: { schedule: ConfirmedSchedule;
     <main className={`${PAGE} flex-col gap-6 py-6`}>
       <TopLine label="근무표" />
       <header className="flex items-start gap-3">
-        <div className="mr-auto flex min-w-0 flex-col gap-1">
+        <div className="mr-auto flex min-w-0 flex-col gap-1 wrap-anywhere">
           <h1 className={ui.pageTitle}>
             {schedule.shop_name} · {name}님의 근무표
           </h1>
@@ -116,6 +116,7 @@ function ScheduleView({ schedule, name, onBack }: { schedule: ConfirmedSchedule;
             onSelect={() => {}}
             hideViolations
             highlightId={name}
+            stickyNames
           />
         </div>
       </section>

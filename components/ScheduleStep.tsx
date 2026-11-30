@@ -1425,6 +1425,7 @@ export function ScheduleGrid({
   totalCodes,
   legend = true,
   highlightId,
+  stickyNames = false,
   markedDay = null,
   fluid = false,
   legendAside,
@@ -1459,6 +1460,8 @@ export function ScheduleGrid({
   legend?: boolean;
   /** 이름 칸을 강조할 행(직원 화면의 자기 행) */
   highlightId?: string;
+  /** 가로로 스크롤할 때 이름 열을 왼쪽에 붙여 둔다(직원 화면의 전체 근무표) */
+  stickyNames?: boolean;
   /** 이 날의 머리글을 빨간 테두리로 표시한다(못 지킨 규칙 목록에서 고른 날) */
   markedDay?: number | null;
   /** 날짜 칸을 가로 폭에 맞춰 넓힌다(30~72px). 근무표 작성·확정 근무표 */
@@ -1484,6 +1487,7 @@ export function ScheduleGrid({
   const minWidth = 180 + period.length * 32 + codes.length * 36 + (showHistory ? 92 : 0);
   const cellWidth = fluid ? "w-full! h-8!" : "";
   const rowClass = "grid gap-x-0.5";
+  const stickyNameClass = stickyNames && !fluid ? " sticky left-0 z-10" : "";
   const weekendBg = (d: number) => (isWeekend(d) ? "bg-soft" : "");
   const changed = new Set((result.diff ?? []).map((c) => `${c.employee_id}-${c.day}`));
   const violations = new Map<string, string[]>();
@@ -1519,7 +1523,7 @@ export function ScheduleGrid({
       <div className={fluid ? "max-h-[calc(100dvh-12rem)] overflow-auto" : "overflow-x-auto"}>
         <div className={`flex flex-col gap-0.5 ${fluid ? "w-full" : "w-max"}`} style={fluid ? { minWidth } : undefined}>
           <div className={`${rowClass} ${fluid ? "sticky top-0 z-10 bg-white pb-1" : ""}`} style={grid}>
-            <span className="flex items-end text-xs font-medium text-muted">이름</span>
+            <span className={`flex items-end text-xs font-medium text-muted${stickyNameClass && `${stickyNameClass} bg-white`}`}>이름</span>
             {pdays.map(({ day: d, weekday: w }) => (
               <DayHead key={d} label={dayHeader(period, d)} weekday={w} holiday={holidays.includes(d)} weekend={isWeekend(d)} today={d === todayDay} marked={d === markedDay} />
             ))}
@@ -1543,7 +1547,7 @@ export function ScheduleGrid({
             return (
               <div key={n.id} className={rowClass} style={grid}>
                 <span
-                  className={`flex h-7 self-center items-center truncate text-sm text-ink ${n.id === highlightId ? "rounded-xs bg-soft px-1.5 font-semibold" : ""}`}
+                  className={`flex h-7 self-center items-center truncate text-sm text-ink ${n.id === highlightId ? "rounded-xs bg-soft px-1.5 font-semibold" : ""}${stickyNameClass}${stickyNameClass && n.id !== highlightId ? " bg-white" : ""}`}
                 >
                   {n.name}
                   {n.tags?.length ? <span className="ml-1.5 truncate text-xs font-medium text-muted">{n.tags.join(" · ")}</span> : null}
