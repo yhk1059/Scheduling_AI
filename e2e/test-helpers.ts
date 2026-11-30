@@ -62,6 +62,14 @@ function account() {
 
 export const testEmail = () => env("E2E_TEST_EMAIL");
 
+/** 테스트 계정 세션의 로그인 토큰을 가져온다. */
+export async function accessToken(): Promise<string> {
+  const { db } = await account();
+  const { data, error } = await db.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error("테스트 계정의 로그인 토큰을 가져오지 못했어요");
+  return data.session.access_token;
+}
+
 /** 테스트 계정의 shops 행을 지운다. availability_links 행은 함께 지워진다(on delete cascade). */
 export async function clearAccount() {
   const { db, userId } = await account();

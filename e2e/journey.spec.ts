@@ -540,7 +540,11 @@ test("S8. ② 매장 조건", async () => {
   await page.getByRole("button", { name: "마감 다음 날 오픈은 안 되게" }).click();
   await expect(page.getByRole("textbox", { name: RULE_INPUT })).toHaveValue("마감 다음 날 오픈은 안 되게");
 
-  const r1 = await interpretOk(page, RULE_INPUT, "규칙 만들기", "마감 다음 날 오픈은 안 되게");
+  const [translateRequest, r1] = await Promise.all([
+    page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/py/translate"),
+    interpretOk(page, RULE_INPUT, "규칙 만들기", "마감 다음 날 오픈은 안 되게"),
+  ]);
+  expect((await translateRequest.headerValue("authorization"))?.startsWith("Bearer "), "번역 요청에 Bearer 헤더를 담는다").toBe(true);
   expect(r1.length).toBeGreaterThan(0);
   await expect(pendingCards(page).first()).toContainText("마감 다음 날에는 오픈을 넣지 않아요");
   const r2 = await interpretOk(page, RULE_INPUT, "규칙 만들기", "5일 넘게 연속으로 일하지 않게");
