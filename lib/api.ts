@@ -1,5 +1,6 @@
 // /api/py/* fetch 래퍼. 요청마다 현재 inputVersion을 담고, 오류는 ApiError로 throw한다.
 import { useAppStore } from "./store";
+import { supabase } from "./supabase";
 import type {
   Conflict,
   ErrorBody,
@@ -29,6 +30,9 @@ export function errorMessage(e: ApiError): string {
       return e.message;
     case "LLM_INVALID_OUTPUT":
       return "다르게 표현해 주세요";
+    case "UNAUTHORIZED":
+      return "로그인이 풀렸어요. 다시 로그인해 주세요";
+    case "AUTH_UNAVAILABLE":
     case "LLM_UNAVAILABLE":
       return "잠시 후 다시 시도해 주세요";
     case "NETWORK":
@@ -39,11 +43,23 @@ export function errorMessage(e: ApiError): string {
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (!useAppStore.getState().demo) {
+    try {
+      const { data, error } = await supabase().auth.getSession();
+      if (!error && data.session?.access_token) {
+        headers.set("Authorization", `Bearer ${data.session.access_token}`);
+      }
+    } catch {
+      // 세션을 읽지 못해도 요청을 보내 서버 응답을 처리한다.
+    }
+  }
+
   let res: Response;
   try {
     res = await fetch(`/api/py/${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
   } catch {

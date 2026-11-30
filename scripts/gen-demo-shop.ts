@@ -1,7 +1,8 @@
 // 랜딩 [체험하기](/demo)의 체험 데이터 lib/samples/demo-shop.json을 만든다(한강 다이닝, docs/DEMO_SCENARIO.md).
 // 실행: npm run fastapi-dev를 띄운 채 npm run gen:demo-shop. 체험용 문장 5개(DEMO_*_SENTENCES)의 번역과 해 없음 설명을 지금 받아 두어, 체험할 때는 LLM을 부르지 않는다.
 // 카드는 앱과 같은 store 액션(addPendingRules, applyRule)으로 넣는다.
-import { writeFileSync } from "node:fs";
+import { createClient } from "@supabase/supabase-js";
+import { existsSync, writeFileSync } from "node:fs";
 
 import type { AvailabilitySlots } from "../lib/availability";
 import { type DemoDoc, requestSignature } from "../lib/demo";
@@ -60,8 +61,18 @@ class MemoryStorage implements Storage {
   }
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`.env.local에 ${name}이 필요해요`);
+  return value;
+}
+
+async function post<T>(path: string, body: unknown, accessToken: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(body),
+  });
   const json = (await res.json()) as T;
   if (!res.ok) throw new Error(`${path} ${res.status}: ${JSON.stringify(json).slice(0, 300)}`);
   return json;
@@ -75,7 +86,7 @@ interface TranslateBody {
 }
 
 /** 문장을 번역해 대기 카드로 넣고 새 대기 카드 id를 돌려준다. 직원 id로 묶인 규칙이 나오면 다시 번역한다. */
-async function translateInto(store: Store, text: string, retries: { count: number }): Promise<string[]> {
+async function translateInto(store: Store, text: string, retries: { count: number }, accessToken: string): Promise<string[]> {
   for (let attempt = 1; ; attempt++) {
     const { shop, periods } = store.getState();
     const today = periods[0].start_date;
@@ -85,7 +96,7 @@ async function translateInto(store: Store, text: string, retries: { count: numbe
       scope: "shop",
       context: { config, employees, period, holidays, today },
       input_version: 0,
-    });
+    }, accessToken);
     if (body.status !== "ok") throw new Error(`"${text}" 번역 실패: ${JSON.stringify(body).slice(0, 300)}`);
     const constraints = body.constraints ?? [];
     // 태그 대신 직원 id로 묶이면 카드 문장이 길고 뜻이 흐려진다(DEMO_SCENARIO "남은 위험")
@@ -104,8 +115,17 @@ async function translateInto(store: Store, text: string, retries: { count: numbe
 }
 
 async function main(): Promise<void> {
-  process.loadEnvFile(".env.local");
+  if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+  const url = env("NEXT_PUBLIC_SUPABASE_URL");
+  const anonKey = env("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+  const email = env("E2E_TEST_EMAIL");
+  const password = env("E2E_TEST_PASSWORD");
   if (!(await fetch(`${API_URL}/api/py/health`).catch(() => null))?.ok) throw new Error("먼저 npm run fastapi-dev를 띄워 주세요");
+
+  const db = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
+  const accessToken = data.session?.access_token;
+  if (error || !accessToken) throw new Error("테스트 계정으로 로그인하지 못했어요. .env.local의 테스트 계정 설정을 확인해 주세요");
 
   const store = createAppStore(() => new MemoryStorage());
   seedDiningShop(store);
@@ -115,21 +135,21 @@ async function main(): Promise<void> {
 
   const retries = { count: 0 };
   for (const text of DEMO_PRESET_SENTENCES) {
-    for (const id of await translateInto(store, text, retries)) store.getState().applyRule(id);
+    for (const id of await translateInto(store, text, retries, accessToken)) store.getState().applyRule(id);
   }
-  for (const text of DEMO_LIVE_SENTENCES) await translateInto(store, text, retries);
+  for (const text of DEMO_LIVE_SENTENCES) await translateInto(store, text, retries, accessToken);
   // 체험은 직접 입력하는 2문장의 카드가 대기 중인 상태에서 시작한다
   const shopDoc = structuredClone(store.getState().shop!);
 
   for (const c of [...shopDoc.pendingConfig, ...shopDoc.pendingRules]) store.getState().applyRule(c.id);
   const { shop, periods } = store.getState();
   const req = toScheduleRequest(shop!, periods[0], periods, base.start_date);
-  const solved = await post<SolveResponse>("/api/py/solve", { ...req, input_version: 0 });
+  const solved = await post<SolveResponse>("/api/py/solve", { ...req, input_version: 0 }, accessToken);
   if (solved.status !== "infeasible") throw new Error(`시나리오가 깨졌어요: 해 없음이 아니에요 (${solved.status})`);
 
   let explained: ExplainResponse | null = null;
   for (let attempt = 1; attempt <= MAX_TRIES && !explained; attempt++) {
-    const res = await post<ExplainResponse>("/api/py/explain", { request: { ...req, input_version: 0 }, conflicts: solved.conflicts });
+    const res = await post<ExplainResponse>("/api/py/explain", { request: { ...req, input_version: 0 }, conflicts: solved.conflicts }, accessToken);
     if (res.proposals.some((p) => p.verified_summary)) explained = res;
     else {
       if (attempt < MAX_TRIES) retries.count++;

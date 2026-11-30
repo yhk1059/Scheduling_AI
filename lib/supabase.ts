@@ -14,7 +14,7 @@ export const supabaseConfigured: boolean = Boolean(URL && ANON_KEY);
 
 let client: SupabaseClient | null = null;
 
-function supabase(): SupabaseClient {
+export function supabase(): SupabaseClient {
   if (!URL || !ANON_KEY) throw new Error("Supabase env is not configured");
   client ??= createClient(URL, ANON_KEY, {
     auth: { persistSession: true, detectSessionInUrl: true, flowType: "pkce" },
