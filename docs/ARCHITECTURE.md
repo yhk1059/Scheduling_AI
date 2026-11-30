@@ -27,6 +27,7 @@ public/demo.mp4       # 데모 영상 (npm run record:dining, ADR-022)
 api/index.py          # Vercel Python 함수 진입점 (import만 함)
 backend/              # FastAPI 앱 (무상태)
 ├── routes.py         # HTTP 계층, solver와 llm 오케스트레이션
+├── auth.py           # LLM 엔드포인트의 로그인 토큰 확인 (Supabase Auth에 묻기, ADR-027)
 ├── env.py            # .env.local 로더 (로컬 전용)
 ├── domain/           # models.py (Pydantic, 단일 기준), constants.py (상한, 시간, 가중치)
 ├── solver/           # CP-SAT: model, select(대상 고르기), compile(식 → CP-SAT, hard·soft), evaluate(근무표 위 식 평가), stats, conflicts — llm을 import하지 않음
@@ -60,6 +61,7 @@ scripts/              # harness 전용 + seed.ts(수동 테스트 시드), dinin
 - **제약 단일 표현**: 필요 인원(폼이든 말이든)도 날마다 범위의 규칙 식이고 `default: true`(기본 규칙)다. 별도의 staffing 필드는 없다. 모든 제약은 `enabled` 플래그를 가진다. [이번 기간만 끄기]는 그 기간의 꺼진 제약 id 목록에 넣고, 매장 조건 원본은 바꾸지 않는다. 요청을 보낼 때 이 목록으로 `enabled=false`를 채운다.
 - **기간 연속성**(ADR-015): 다음 기간의 `carry_over`는 지난 확정본에서, 최근 28일 확정 배정 원본(`history`)은 클라이언트가 모아 요청에 담고, 고르게 블록마다 세는 일은 백엔드가 한다. 운영 중인 기간의 지난 날짜는 고정 배정 제약으로 잠근다. 모두 `lib/`의 순수 함수다.
 - **직원 id**: 명단에 처음 들어올 때 한 번 부여하고 다시 매기지 않는다. 퇴사·휴직은 `active=false`로 둔다.
+- **LLM 엔드포인트 인증**(ADR-027): `/translate`·`/explain`은 `Authorization: Bearer` 토큰을 Supabase Auth(`/auth/v1/user`)에 물어 확인한다. 백엔드는 DB에 접근하지 않고 상태도 두지 않는다. `/solve`는 로그인 없이 연다(체험).
 - **로컬 env**: `backend/env.py`가 `.env.local`을 읽는다(이미 설정된 env는 덮어쓰지 않음). 로컬 uvicorn과 eval에서 쓰고, Vercel에서는 프로젝트 env를 쓴다.
 
 ## 데이터 흐름
@@ -111,11 +113,13 @@ POST /api/py/explain
 
 | HTTP | code | 조건 |
 |---|---|---|
+| 401 | `UNAUTHORIZED` | `/translate`·`/explain`에 로그인 토큰이 없거나 Supabase Auth가 거절함(ADR-027) |
 | 413 | `PAYLOAD_TOO_LARGE` | 직원 40명, 제약 200개(고정 근무·가능 시간 규칙 제외), 가능 시간 규칙 280개, 고정 근무 40×31개, 텍스트 1000자, 근무 코드 8개, 사람당 태그 5개 초과 |
 | 422 | `VALIDATION_ERROR` | Pydantic 또는 참조 무결성 실패(필드 경로 포함). 식 상한(값 5개, 비교 6개, offset −7..+14·폭 14, 창 2~14일) 초과 포함 |
 | 502 | `LLM_INVALID_OUTPUT` | 재시도 후에도 스키마 위반 |
 | 503 | `LLM_UNAVAILABLE` | Anthropic 장애 또는 한도 초과 |
-| 500 | `CONFIG_ERROR` / `INTERNAL` | 키 누락이나 401, 예상하지 못한 예외(스택은 로그에만 남김) |
+| 503 | `AUTH_UNAVAILABLE` | Supabase Auth에 닿지 못하거나 시간 초과 |
+| 500 | `CONFIG_ERROR` / `INTERNAL` | Anthropic·Supabase env 누락, Anthropic 키 401, 예상하지 못한 예외(스택은 로그에만 남김) |
 
 ## 시간 예산
 | 작업 | 상한 |
