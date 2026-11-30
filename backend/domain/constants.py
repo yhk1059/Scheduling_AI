@@ -38,6 +38,9 @@ DEFAULT_SHIFTS: list[tuple[str, str, float, str | None, str | None]] = [
 AVAILABILITY_RULE_PREFIX = "avail-"
 MAX_AVAILABILITY_RULES = MAX_EMPLOYEES * (MAX_SHIFT_CODES - 1)  # 직원 × 휴무 뺀 코드. 규칙·요청 상한과 따로 센다
 
+# Supabase Auth 호출 시간 제한 (초)
+AUTH_TIMEOUT_S = 5
+
 # LLM
 LLM_MAX_RETRIES = 2
 LLM_TIMEOUT_S = 30

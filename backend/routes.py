@@ -3,6 +3,7 @@
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from time import monotonic
 from typing import Any
@@ -12,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from backend.auth import AuthConfigError, AuthRejected, AuthUnavailable, bearer_token, verify_token
 from backend.domain.constants import (
     AVAILABILITY_RULE_PREFIX,
     EXAMPLES_PER_RULE,
@@ -104,6 +106,17 @@ def get_llm_client() -> LLMClient:
     return AnthropicClient()
 
 
+def get_token_verifier() -> Callable[[str], str]:
+    return verify_token
+
+
+async def require_user(request: Request, verifier: Callable[[str], str] = Depends(get_token_verifier)) -> str:
+    token = bearer_token(request.headers.get("authorization"))
+    user_id = await run_in_threadpool(verifier, token)
+    request.state.user = user_id
+    return user_id
+
+
 def _metered(request: Request, client: LLMClient) -> _MeteredClient:
     request.state.llm = _MeteredClient(client)
     return request.state.llm
@@ -115,6 +128,12 @@ def _metered(request: Request, client: LLMClient) -> _MeteredClient:
 def _to_error(e: Exception) -> tuple[int, str, str]:
     if isinstance(e, ApiError):
         return e.status, e.code, str(e)
+    if isinstance(e, AuthRejected):
+        return 401, "UNAUTHORIZED", "로그인이 필요합니다"
+    if isinstance(e, AuthUnavailable):
+        return 503, "AUTH_UNAVAILABLE", "로그인을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요"
+    if isinstance(e, AuthConfigError):
+        return 500, "CONFIG_ERROR", "서버 인증 설정 오류입니다"
     if isinstance(e, ValidationError):
         details = "; ".join(
             f"{'.'.join(map(str, err['loc'])) or '(root)'}: {err['msg']}" for err in e.errors(include_input=False)
@@ -139,7 +158,7 @@ async def handle_errors_and_log(request: Request, call_next):
     except Exception as e:
         status, code, message = _to_error(e)
         if code in ("INTERNAL", "CONFIG_ERROR"):
-            logger.error("request_id=%s %s", request_id, code, exc_info=e)  # 스택은 로그에만 남긴다
+            logger.error("request_id=%s %s", request_id, code, exc_info=not isinstance(e, AuthConfigError))
         body = ErrorBody(error=ErrorDetail(code=code, message=message, request_id=request_id))
         response = JSONResponse(body.model_dump(), status_code=status)
 
@@ -149,6 +168,9 @@ async def handle_errors_and_log(request: Request, call_next):
         "status": response.status_code,
         "duration_ms": round((monotonic() - started) * 1000, 1),
     }
+    user = getattr(request.state, "user", None)
+    if user is not None:
+        record["user"] = user
     llm = getattr(request.state, "llm", None)
     if llm is not None:
         record |= {
@@ -239,7 +261,7 @@ async def solve_endpoint(req: ScheduleRequest = Depends(_body(ScheduleRequest)))
     return await run_in_threadpool(solve, req)
 
 
-@app.post("/api/py/translate")
+@app.post("/api/py/translate", dependencies=[Depends(require_user)])
 async def translate_endpoint(
     request: Request,
     req: TranslateRequest = Depends(_body(TranslateRequest)),
@@ -248,7 +270,7 @@ async def translate_endpoint(
     return await run_in_threadpool(_translate, req, _metered(request, client))
 
 
-@app.post("/api/py/explain")
+@app.post("/api/py/explain", dependencies=[Depends(require_user)])
 async def explain_endpoint(
     request: Request,
     req: ExplainRequest = Depends(_body(ExplainRequest)),

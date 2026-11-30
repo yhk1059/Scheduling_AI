@@ -6,7 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import routes
+from backend import auth, routes
 from backend.domain.constants import (
     AVAILABILITY_RULE_PREFIX,
     EXAMPLES_PER_RULE,
@@ -52,12 +52,17 @@ class FakeClient:
 
 
 @pytest.fixture
-def llm():
+def authenticated(monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, routes.get_token_verifier, lambda: lambda token: "user-1")
+    monkeypatch.setitem(client.headers, "authorization", "Bearer test")
+
+
+@pytest.fixture
+def llm(authenticated, monkeypatch):
     """mock 클라이언트를 의존성으로 주입한다. 테스트가 fake.responses를 채운다."""
     fake = FakeClient()
-    app.dependency_overrides[get_llm_client] = lambda: fake
-    yield fake
-    app.dependency_overrides.clear()
+    monkeypatch.setitem(app.dependency_overrides, get_llm_client, lambda: fake)
+    return fake
 
 
 def sample() -> dict:
@@ -581,7 +586,7 @@ def test_413_text_too_long(llm):
     assert llm.calls == []
 
 
-def test_413_explain_nested_request():
+def test_413_explain_nested_request(authenticated):
     body = explain_body()
     body["request"]["constraints"] = [{} for _ in range(MAX_CONSTRAINTS + 1)]
     assert_error(client.post("/api/py/explain", json=body), 413, "PAYLOAD_TOO_LARGE")
@@ -642,7 +647,7 @@ N_SEL, D_SEL = {"in": ["N"]}, {"in": ["D"]}
     ids=["count", "sequence", "balance"],
 )
 @pytest.mark.parametrize("endpoint", ["solve", "explain"])
-def test_block_types_are_422(spec, endpoint):
+def test_block_types_are_422(spec, endpoint, authenticated):
     """블록 3종은 옛 형식이다(ADR-019). 요청은 rule | fixed_assignment만 받는다."""
     data = sample()
     data["constraints"] = data["constraints"] + [spec]
@@ -783,7 +788,7 @@ def test_500_config_error_from_client(llm):
     assert_error(client.post("/api/py/translate", json=translate_body()), 500, "CONFIG_ERROR")
 
 
-def test_500_config_error_missing_key(monkeypatch):
+def test_500_config_error_missing_key(monkeypatch, authenticated):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert_error(client.post("/api/py/explain", json=explain_body()), 500, "CONFIG_ERROR")
 
@@ -819,6 +824,7 @@ def test_log_line_for_llm_request_without_raw_text(llm, capsys):
     line = lines[0]
     assert line["path"] == "/api/py/translate"
     assert line["status"] == 200
+    assert line["user"] == "user-1"
     assert isinstance(line["duration_ms"], (int, float))
     assert len(line["request_id"]) == 36
     assert line["llm_retries"] == 1
@@ -833,3 +839,45 @@ def test_log_line_for_solve_has_no_llm_fields(capsys):
     assert line["path"] == "/api/py/solve"
     assert line["status"] == 200
     assert "llm_retries" not in line
+    assert "user" not in line
+
+
+# --- 인증 ---
+
+
+@pytest.mark.parametrize("endpoint", ["translate", "explain"])
+def test_auth_required_before_body_and_llm(endpoint, monkeypatch):
+    def unexpected(*args):
+        pytest.fail("인증 전에 본문을 읽거나 LLM 클라이언트를 준비했어요")
+
+    monkeypatch.setattr(routes.Request, "json", unexpected)
+    monkeypatch.setitem(app.dependency_overrides, get_llm_client, unexpected)
+    response = client.post(f"/api/py/{endpoint}", json=translate_body("가" * (MAX_TEXT_CHARS + 1)))
+    err = assert_error(response, 401, "UNAUTHORIZED")
+    assert err["message"] == "로그인이 필요합니다"
+
+
+@pytest.mark.parametrize(
+    ("exception", "status", "code"),
+    [
+        (auth.AuthRejected, 401, "UNAUTHORIZED"),
+        (auth.AuthUnavailable, 503, "AUTH_UNAVAILABLE"),
+        (auth.AuthConfigError, 500, "CONFIG_ERROR"),
+    ],
+)
+def test_auth_errors_hide_token(exception, status, code, monkeypatch, capsys, caplog):
+    secret = "test-private-token"
+
+    def reject(token):
+        assert token == secret
+        raise exception(token)
+
+    def unexpected():
+        pytest.fail("인증이 실패했는데 LLM 클라이언트를 준비했어요")
+
+    monkeypatch.setitem(app.dependency_overrides, routes.get_token_verifier, lambda: reject)
+    monkeypatch.setitem(app.dependency_overrides, get_llm_client, unexpected)
+    response = client.post("/api/py/translate", json=translate_body(), headers={"Authorization": f"Bearer {secret}"})
+    assert_error(response, status, code)
+    out = capsys.readouterr()
+    assert secret not in response.text + out.out + out.err + caplog.text
