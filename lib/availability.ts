@@ -1,6 +1,6 @@
 // 가능 시간 → 근무조 판정 → 반드시 규칙. 순수 함수. LLM을 거치지 않는다(ADR-020).
 import { dateOfDay, dayOfDate, type PeriodRange } from "./period";
-import { normalizeRule, OFF_CODE, stableJson } from "./rules";
+import { normalizeRule, OFF_CODE, shiftTimesError, stableJson } from "./rules";
 import type { Conflict, Rule, ShiftDef, ShopConfig } from "./types.gen";
 
 /** 시각 구간 ["09:00", "15:00"]. 시각은 "HH:MM"이라 문자열로 비교한다(lib/rules.ts shiftTimesError와 같다). */
@@ -60,6 +60,44 @@ function slotOf(time: string): number {
 /** 칠한 칸 집합의 키. */
 export function cellKey(date: string, slot: number): string {
   return `${date}@${slot}`;
+}
+
+/** 근무조 칩이 칠할 칸 범위. 시작 칸과 끝 칸을 모두 포함한다. */
+export type SlotSpan = [number, number];
+
+/** 캘린더로 덮을 수 있는 시각 구간을 양 끝을 포함하는 칸 범위로 바꾼다. */
+export function chipSpan(start: string, end: string): SlotSpan | null {
+  if (shiftTimesError(start, end)) return null;
+  const first = slotOf(start);
+  if (first < 0) return null;
+  return [first, slotOf(end) - 1];
+}
+
+/** 그날의 범위 안에 있는 칸이 모두 칠해졌는지 확인한다. */
+export function spanPainted(cells: Set<string>, date: string, [first, last]: SlotSpan): boolean {
+  for (let slot = first; slot <= last; slot++) {
+    if (!cells.has(cellKey(date, slot))) return false;
+  }
+  return true;
+}
+
+/** 범위가 모두 칠해졌으면 지우고, 그렇지 않으면 채운 새 집합을 돌려준다. */
+export function toggleSpan(cells: Set<string>, date: string, span: SlotSpan): Set<string> {
+  const erase = spanPainted(cells, date, span);
+  const next = new Set(cells);
+  const [first, last] = span;
+  for (let slot = first; slot <= last; slot++) {
+    if (erase) next.delete(cellKey(date, slot));
+    else next.add(cellKey(date, slot));
+  }
+  return next;
+}
+
+/** 칠한 칸이 하나라도 있는 날짜를 모은다. */
+export function datesWithCells(cells: Set<string>): Set<string> {
+  const dates = new Set<string>();
+  for (const key of cells) dates.add(key.split("@")[0]);
+  return dates;
 }
 
 /** slots(제출 형식) → 칠한 칸 집합. */

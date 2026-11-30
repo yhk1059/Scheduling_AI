@@ -6,8 +6,10 @@ import {
   availabilityRules,
   cellKey,
   cellsFromSlots,
+  chipSpan,
   copyDay,
   coversShift,
+  datesWithCells,
   isAvailabilityRule,
   mergeAvailabilityConflicts,
   sameAvailability,
@@ -15,6 +17,8 @@ import {
   slotSpan,
   slotLabel,
   slotsFromCells,
+  spanPainted,
+  toggleSpan,
   type AvailabilitySlots,
   unsubmittedCause,
 } from "./availability";
@@ -197,6 +201,13 @@ describe("applyDrag", () => {
     expect([...applyDrag(new Set(keys(2, 3, 4, 5)), [DAY], 3, 4)].sort()).toEqual(keys(2, 5).sort());
   });
 
+  it("같은 칸을 시작과 끝으로 고르면 그 칸만 토글한다", () => {
+    const base = new Set(keys(2, 4));
+    const painted = applyDrag(base, [DAY], 3, 3);
+    expect(painted).toEqual(new Set(keys(2, 3, 4)));
+    expect(applyDrag(painted, [DAY], 3, 3)).toEqual(base);
+  });
+
   it("빈 칸에서 시작해 칠한 칸을 지나도 칠한 채로 둔다", () => {
     expect([...applyDrag(new Set(keys(3)), [DAY], 2, 4)].sort()).toEqual(keys(2, 3, 4).sort());
   });
@@ -293,6 +304,66 @@ describe("slotSpan", () => {
     expect(slotSpan(["06:00", "06:30"])).toEqual([0, 1]);
     expect(slotSpan(["09:00", "18:00"])).toEqual([6, 24]);
     expect(slotSpan(["17:00", "24:00"])).toEqual([22, SLOT_COUNT]);
+  });
+});
+
+describe("chipSpan", () => {
+  it("근무조와 종일 구간을 양 끝을 포함하는 칸 범위로 바꾼다", () => {
+    expect(chipSpan("09:00", "15:00")).toEqual([6, 17]);
+    expect(chipSpan("06:00", "24:00")).toEqual([0, 35]);
+    expect(chipSpan("17:00", "23:00")).toEqual([22, 33]);
+  });
+
+  it("캘린더로 모두 덮을 수 없는 구간은 null이다", () => {
+    expect(chipSpan("05:00", "11:00")).toBeNull();
+    expect(chipSpan("11:00", "11:00")).toBeNull();
+    expect(chipSpan("17:00", "15:00")).toBeNull();
+    expect(chipSpan("17:00", "24:30")).toBeNull();
+    expect(chipSpan("09:15", "15:00")).toBeNull();
+  });
+});
+
+describe("spanPainted", () => {
+  const DAY = "2026-11-03";
+  const full = new Set([cellKey(DAY, 6), cellKey(DAY, 7)]);
+
+  it("그날 범위의 모든 칸이 칠해져 있어야 true다", () => {
+    expect(spanPainted(full, DAY, [6, 7])).toBe(true);
+    expect(spanPainted(new Set([cellKey(DAY, 6)]), DAY, [6, 7])).toBe(false);
+    expect(spanPainted(full, "2026-11-04", [6, 7])).toBe(false);
+  });
+});
+
+describe("toggleSpan", () => {
+  const DAY = "2026-11-03";
+  const outside = [cellKey(DAY, 5), cellKey(DAY, 8), cellKey("2026-11-04", 6)];
+  const inside = [cellKey(DAY, 6), cellKey(DAY, 7)];
+
+  it("일부만 칠했으면 범위를 모두 칠하고 새 Set을 돌려준다", () => {
+    const base = new Set([...outside, inside[0]]);
+    const next = toggleSpan(base, DAY, [6, 7]);
+    expect(next).not.toBe(base);
+    expect(next).toEqual(new Set([...outside, ...inside]));
+    expect(base).toEqual(new Set([...outside, inside[0]]));
+  });
+
+  it("모두 칠했으면 그날 범위만 지우고 새 Set을 돌려준다", () => {
+    const base = new Set([...outside, ...inside]);
+    const next = toggleSpan(base, DAY, [6, 7]);
+    expect(next).not.toBe(base);
+    expect(next).toEqual(new Set(outside));
+    expect(base).toEqual(new Set([...outside, ...inside]));
+  });
+});
+
+describe("datesWithCells", () => {
+  it("칠한 칸이 없으면 빈 Set을 돌려준다", () => {
+    expect(datesWithCells(new Set())).toEqual(new Set());
+  });
+
+  it("여러 칸을 칠한 날짜도 한 번만 담는다", () => {
+    const cells = new Set([cellKey("2026-11-03", 0), cellKey("2026-11-03", 1), cellKey("2026-11-04", 35)]);
+    expect(datesWithCells(cells)).toEqual(new Set(["2026-11-03", "2026-11-04"]));
   });
 });
 
