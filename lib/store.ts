@@ -84,7 +84,7 @@ export interface ShopEmployee extends Employee {
 }
 export type EmployeeRow = Omit<Employee, "id">;
 
-/** 설정 변경 카드(ADR-018 설계 §5.3). ruleIds는 이 카드에 딸린 대기 규칙 카드(새 코드를 쓰는 카드). */
+/** 설정 변경 카드(ADR-018). ruleIds는 이 카드에 딸린 대기 규칙 카드(새 코드를 쓰는 카드). */
 export interface ShiftChangeCard {
   id: string;
   source_text: string;

@@ -1,4 +1,4 @@
-"""옛 블록 기능(세기·순서·고르게)을 식 규칙으로 옮긴 솔버 경로와 대상 고르기(select.py), 위반 계산(ADR-018·019, 설계 §3)."""
+"""옛 블록 기능(세기·순서·고르게)을 식 규칙으로 옮긴 솔버 경로와 대상 고르기(select.py), 위반 계산(ADR-018·019)."""
 
 from backend.domain.models import Days, People, ScheduleRequest, Shifts, SolveInfeasible, SolveOk, ShopConfig
 from backend.gen_golden import solve_case

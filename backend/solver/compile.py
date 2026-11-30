@@ -1,4 +1,4 @@
-"""규칙 식 → CP-SAT(ADR-019, 설계 §3). 의미는 evaluate.py와 같다: 인스턴스(evaluate.instances)와
+"""규칙 식 → CP-SAT(ADR-019). 의미는 evaluate.py와 같다: 인스턴스(evaluate.instances)와
 세는 칸(evaluate.count_scope)을 그대로 쓴다.
 
 - Count는 칸 값의 합이다(이월 칸은 상수, 모르는 날은 빠짐, 시간은 분, ctx.value).

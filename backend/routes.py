@@ -261,7 +261,7 @@ async def explain_endpoint(
 
 
 def _examples(req: TranslateRequest, ok: TranslateOk) -> dict[str, list[RuleExample]]:
-    """규칙마다 샘플 근무표의 위반 사례(설계 §4.2). LLM을 쓰지 않는다. 예산을 넘기면 남은 규칙은 빈 목록이다."""
+    """규칙마다 샘플 근무표의 위반 사례(ADR-019). LLM을 쓰지 않는다. 예산을 넘기면 남은 규칙은 빈 목록이다."""
     ctx = req.context
     rules = [c for c in ok.constraints if isinstance(c, Rule)]
     out: dict[str, list[RuleExample]] = {r.id: [] for r in rules}

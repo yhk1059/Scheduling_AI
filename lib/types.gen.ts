@@ -319,7 +319,7 @@ export interface ShiftChange {
   shift: ShiftDef;
 }
 /**
- * 예시 판정(설계 §4.2): 샘플 근무표에서 규칙을 어긴 사례 하나. 카드가 작은 근무 띠로 그린다.
+ * 예시 판정(ADR-019): 샘플 근무표에서 규칙을 어긴 사례 하나. 카드가 작은 근무 띠로 그린다.
  */
 export interface RuleExample {
   /**
@@ -365,7 +365,7 @@ export interface RelaxationProposal {
   verified_summary?: Summary | null;
 }
 /**
- * 완화 변경(★7): 끄기, 값 하나 바꾸기, 반드시/가능하면 바꾸기. 식 구조는 바꾸지 않는다.
+ * 완화 변경: 끄기, 값 하나 바꾸기, 반드시/가능하면 바꾸기. 식 구조는 바꾸지 않는다.
  */
 export interface ConstraintChange {
   action: "disable" | "set_value" | "set_hardness";

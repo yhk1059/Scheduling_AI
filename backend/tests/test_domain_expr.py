@@ -1,4 +1,4 @@
-"""규칙 식 모델(ADR-019, 설계 §2.1~§2.4): 범위, 세기, 비교, 그리고/또는, 조건, 고르게, 조정 가능한 값, 상한."""
+"""규칙 식 모델(ADR-019): 범위, 세기, 비교, 그리고/또는, 조건, 고르게, 조정 가능한 값, 상한."""
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -54,7 +54,7 @@ def check(raw: dict) -> Rule:
     return spec
 
 
-# 설계 §2.6 예시 6개
+# 식 모양 예시 6개
 NEW = count(["N"], who={"tags": ["신규"]})
 CHARGE = count(["N"], who={"tags": ["책임"]})
 EXAMPLES = {
@@ -303,7 +303,7 @@ def test_unknown_tags_pass():
 
 
 def test_blocks_no_longer_accepted_beside_rules():
-    """블록은 식으로 통일됐다(ADR-019 ★2). 요청은 rule | fixed_assignment만 받는다."""
+    """블록은 식으로 통일됐다(ADR-019). 요청은 rule | fixed_assignment만 받는다."""
     blk = {"id": "b1", "type": "count", "scope": "shop", "source_text": "원문",
            "params": {"shifts": {"in": ["D"]}, "per": "day", "min": 1}}
     with pytest.raises(ValidationError):

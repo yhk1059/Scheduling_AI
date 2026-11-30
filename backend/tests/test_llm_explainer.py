@@ -95,7 +95,7 @@ def test_explain_text_and_three_proposals():
 
 
 def test_update_action_is_schema_error_and_retried():
-    """블록용 update(params 교체)는 없어졌다(ADR-019 ★7). 스키마 오류로 다시 묻는다."""
+    """블록용 update(params 교체)는 없어졌다(ADR-019). 스키마 오류로 다시 묻는다."""
     old = {"action": "update", "constraint_id": "cov", "params": {"min": 2}}
     client = FakeClient(
         ok({"text": TEXT, "proposals": [proposal("옛 형식", old)]}),

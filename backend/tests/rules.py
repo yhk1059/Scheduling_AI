@@ -1,4 +1,4 @@
-"""테스트용 식 규칙 dict. 프리셋 이름의 규칙을 설계 §2.5 변환표 모양(옛 블록을 옮긴 식·값 이름·label)으로 만든다."""
+"""테스트용 식 규칙 dict. 프리셋 이름의 규칙을 변환표 모양(옛 블록을 옮긴 식·값 이름·label)으로 만든다."""
 
 import json
 from datetime import date, timedelta
@@ -176,14 +176,14 @@ def weekend_fair(cid: str = "wf", **extra) -> dict:
 
 
 def conditional(cid: str, shift: str, if_who: dict, then_who: dict, n: int = 1, **extra) -> dict:
-    """조건부(설계 §2.6): 날마다 if_who가 shift에 1명 이상이면 then_who도 shift에 n명 이상."""
+    """조건부(ADR-019): 날마다 if_who가 shift에 1명 이상이면 then_who도 shift에 n명 이상."""
     s = {"in": [shift]}
     body = require("day", cmp(cnt(s, who=then_who), "ge", n), cmp(cnt(s, who=if_who), "ge", 1))
     return con(cid, body, **extra)
 
 
 def pair_forbid(cid: str, ids: list[str], shift: str, **extra) -> dict:
-    """짝 따로(설계 §2.6): 날마다 두 사람 중 shift는 1명 이하."""
+    """짝 따로(ADR-019): 날마다 두 사람 중 shift는 1명 이하."""
     return con(cid, require("day", cmp(cnt({"in": [shift]}, who={"ids": ids}), "le", 1)), **extra)
 
 

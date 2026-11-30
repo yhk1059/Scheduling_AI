@@ -77,7 +77,7 @@ def _parse(result: ToolCallResult) -> ExplainerOutput:
 
 
 def _check_rule_change(change: ConstraintChange, spec: Rule) -> ConstraintChange | None:
-    """식 규칙은 값·켜기/끄기·반드시/가능하면만 바꾼다(★7)."""
+    """식 규칙은 값·켜기/끄기·반드시/가능하면만 바꾼다."""
     if change.action == "disable":
         return ConstraintChange(action="disable", constraint_id=change.constraint_id)
     try:

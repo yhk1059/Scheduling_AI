@@ -643,7 +643,7 @@ N_SEL, D_SEL = {"in": ["N"]}, {"in": ["D"]}
 )
 @pytest.mark.parametrize("endpoint", ["solve", "explain"])
 def test_block_types_are_422(spec, endpoint):
-    """블록 3종은 옛 형식이다(ADR-019 ★2). 요청은 rule | fixed_assignment만 받는다."""
+    """블록 3종은 옛 형식이다(ADR-019). 요청은 rule | fixed_assignment만 받는다."""
     data = sample()
     data["constraints"] = data["constraints"] + [spec]
     body = data if endpoint == "solve" else {"request": data, "conflicts": []}

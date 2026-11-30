@@ -1,4 +1,4 @@
-"""식 규칙 → CP-SAT 컴파일(ADR-019, 설계 §3). 의미의 기준은 evaluate.py다.
+"""식 규칙 → CP-SAT 컴파일(ADR-019). 의미의 기준은 evaluate.py다.
 
 - 골든(솔버 회귀 기준)은 test_golden이 solver-cases.json으로 본다.
 - 컴파일 = 평가: 모든 칸을 고정한 근무표에서 soft 목적값 = Σ 위반량 × weight, hard는 풀리면 위반 0·안 풀리면 위반 있음.
@@ -69,7 +69,7 @@ def rule(cid: str, body: dict, values: dict | None = None, hardness: str = "hard
     }
 
 
-# 설계 §2.6 예시와 그 밖의 식 모양(조건부, 짝, 세기끼리 비교, 요일 조건부 순서, 시간, 소수 값, 음수 offset)
+# 식 모양 예시(조건부, 짝, 세기끼리 비교, 요일 조건부 순서, 시간, 소수 값, 음수 offset)
 FEATURE_RULES: list[dict] = [
     rule("cond-newbie-charge", require("day", cmp(cnt(["N"], who={"tags": ["책임"]}), "ge", 1),
                                        when=cmp(cnt(["N"], who={"tags": ["신규"]}), "ge", 1))),

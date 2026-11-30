@@ -120,7 +120,7 @@ function isLegacyResult(result: ScheduleResult): boolean {
   return !Object.values(result.stats).every((s) => s.counts);
 }
 
-/** 변환 전에 확정한 근무표처럼 통계가 옛 형식(counts 없음)이면 배정으로 다시 센다(★12). */
+/** 변환 전에 확정한 근무표처럼 통계가 옛 형식(counts 없음)이면 배정으로 다시 센다. */
 function withStats(result: ScheduleResult, config: ShopConfig, period: Period, holidays: number[]): ScheduleResult {
   if (!isLegacyResult(result)) return result;
   return { ...result, stats: statsFromAssignments(result.assignments, config, period, holidays) };
@@ -366,7 +366,7 @@ export function ScheduleBody({
   const now = today();
   const { employees, holidays = [], constraints = [], history: raw = null } = toScheduleRequest(shop, period, periods, now);
   const { resultVersion } = period;
-  // 변환 전 결과는 희망 반영률·못 지킨 규칙을 셀 수 없어 숨긴다(★12)
+  // 변환 전 결과는 희망 반영률·못 지킨 규칙을 셀 수 없어 숨긴다
   const legacy = period.result !== null && isLegacyResult(period.result);
   const confirmed = period.versions.at(-1)?.assignments ?? null;
   const solved = period.result && withStats(period.result, shop.config, period, holidays);

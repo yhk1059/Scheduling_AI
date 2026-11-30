@@ -1,4 +1,4 @@
-"""규칙 식을 근무표 위에서 평가한다(ADR-019, 설계 §2.2~§2.4). 식 의미의 단일 기준이다.
+"""규칙 식을 근무표 위에서 평가한다(ADR-019). 식 의미의 단일 기준이다.
 
 결과 통계(stats), eval 판정기, 예시 판정(sample_schedules·pick_examples)이 이 함수를 쓰고, CP-SAT 컴파일은 이 함수와 같은 답을 내야 한다.
 순수 함수다(CP-SAT 미사용). 날짜는 기간 안 인덱스(1..length)이고, 0 이하는 이월 칸(0이 시작 전날)이다.
@@ -228,7 +228,7 @@ def evaluate_rule(request: ScheduleRequest, assignments: Assignments, rule: Rule
     return out
 
 
-# --- 예시 판정(설계 §4.2, 결정 ★6): LLM 없이 샘플 근무표에서 위반 사례를 고른다 ---
+# --- 예시 판정(ADR-019): LLM 없이 샘플 근무표에서 위반 사례를 고른다 ---
 
 _FLIPS = (("all", True), ("all", False), ("half", True), ("half", False))  # (뒤집는 방식, 세는 코드로인지)
 

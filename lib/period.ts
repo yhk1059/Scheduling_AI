@@ -23,7 +23,7 @@ export const PERIOD_UNITS: { value: PeriodUnit; label: string }[] = [
   { value: "month", label: "달력 월" },
 ];
 export const MAX_PERIOD_DAYS = 31; // backend/domain/constants.py와 같은 값
-/** 달력 월 단위의 시작일 상한(★11) */
+/** 달력 월 단위의 시작일 상한 */
 export const MAX_MONTH_START_DAY = 28;
 
 const WEEK_DAYS: Record<Exclude<PeriodUnit, "month">, number> = { "1w": 7, "2w": 14, "4w": 28 };

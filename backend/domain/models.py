@@ -608,7 +608,7 @@ class ShiftChange(_Strict):
 
 
 class RuleExample(_Strict):
-    """예시 판정(설계 §4.2): 샘플 근무표에서 규칙을 어긴 사례 하나. 카드가 작은 근무 띠로 그린다."""
+    """예시 판정(ADR-019): 샘플 근무표에서 규칙을 어긴 사례 하나. 카드가 작은 근무 띠로 그린다."""
 
     employee_ids: list[str] = Field(min_length=1, max_length=EXAMPLES_MAX_EMPLOYEES)  # 띠에 보일 직원
     days: list[int] = Field(min_length=1, max_length=EXAMPLES_MAX_DAYS)  # 띠에 보일 날짜(연속, 기간 안)
@@ -646,7 +646,7 @@ TranslateResponse = Annotated[
 
 
 class ConstraintChange(_Strict):
-    """완화 변경(★7): 끄기, 값 하나 바꾸기, 반드시/가능하면 바꾸기. 식 구조는 바꾸지 않는다."""
+    """완화 변경: 끄기, 값 하나 바꾸기, 반드시/가능하면 바꾸기. 식 구조는 바꾸지 않는다."""
 
     action: Literal["disable", "set_value", "set_hardness"]
     constraint_id: str

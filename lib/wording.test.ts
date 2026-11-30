@@ -380,7 +380,7 @@ describe("describeRule: 조정 가능한 값의 위치(parts)", () => {
   });
 });
 
-describe("describeRule: 새로 표현되는 규칙(설계 §2.6)", () => {
+describe("describeRule: 새로 표현되는 규칙(ADR-019)", () => {
   const rule = (body: unknown, values: Rule["values"] = {}): ConstraintSpec =>
     ({ id: "x", type: "rule", scope: "shop", source_text: "", values, body }) as ConstraintSpec;
   const count = (shifts: string[], extra: object = {}) => ({ ...extra, shifts: { in: shifts } });

@@ -52,7 +52,7 @@ CONFLICT_TIME_LIMIT_S = 5
 PROPOSAL_VERIFY_TIME_LIMIT_S = 3
 EXAMPLES_TIME_BUDGET_S = 1  # /translate 예시 판정 전체. 넘으면 남은 규칙은 예시 없음
 
-# 예시 판정(ADR-019, 설계 §4.2): 고정 시드 샘플 근무표에서 위반 사례를 고른다
+# 예시 판정(ADR-019): 고정 시드 샘플 근무표에서 위반 사례를 고른다
 EXAMPLES_PER_RULE = 3
 EXAMPLES_SAMPLES = 8  # 무작위 근무표 수(규칙이 세는 칸을 뒤집은 변형은 따로 더한다)
 EXAMPLES_SEED = 20261030

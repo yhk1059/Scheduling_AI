@@ -1,4 +1,4 @@
-"""식 규칙을 근무표 위에서 평가(ADR-019, 설계 §2.2~§2.4·§3). 식 의미의 단일 기준이다."""
+"""식 규칙을 근무표 위에서 평가(ADR-019). 식 의미의 단일 기준이다."""
 
 from datetime import date, timedelta
 
@@ -175,7 +175,7 @@ def test_balance_counts_history():
     assert evaluate_rule(req(history=hist), a, rule(no_hist)) == []
 
 
-# --- 설계 §2.6 새로 표현되는 규칙 ---
+# --- 새로 표현되는 규칙 ---
 # 1=목 2=금 3=토 4=일 5=월
 
 

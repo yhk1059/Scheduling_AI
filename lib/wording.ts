@@ -74,7 +74,7 @@ function employeeLabel(id: string, employees: Employee[]): string {
   return employees.find((n) => n.id === id)?.name ?? "(명단에 없는 직원)";
 }
 
-// --- 식 규칙 → 카드 제목·문장(ADR-019 설계 §5) ---
+// --- 식 규칙 → 카드 제목·문장(ADR-019) ---
 // 변환표 모양(프리셋)은 블록 시절 문장 그대로, 그 밖은 "[범위]마다, [when]이면 [then]" 틀이다. LLM 문장을 쓰지 않는다.
 
 type Selector = Shifts | null | undefined;
@@ -458,7 +458,7 @@ export function presetName(c: ConstraintSpec): string {
 }
 
 /**
- * 카드 해석 결과(설계 §5). 변환표 모양은 블록 시절 문장 그대로, 그 밖은 "[범위]마다, [when]이면 [then]".
+ * 카드 해석 결과(ADR-019). 변환표 모양은 블록 시절 문장 그대로, 그 밖은 "[범위]마다, [when]이면 [then]".
  * 휴가·희망·기피·고정은 "이름 · 날짜 · 근무" 모양. 근무 이름은 config의 name, 내부 id와 코드만 있는 표기를 쓰지 않는다.
  * 조정 가능한 값은 parts에 이름과 함께 따로 나온다.
  */

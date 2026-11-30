@@ -76,7 +76,7 @@ TRANSLATE_TOOL: dict[str, Any] = {
 }
 
 
-# --- 모양별 예시(설계 §2.5·§2.6). 프롬프트에 JSON으로 넣고, 테스트가 모두 스키마로 검증한다 ---
+# --- 모양별 예시(ADR-019). 프롬프트에 JSON으로 넣고, 테스트가 모두 스키마로 검증한다 ---
 
 
 def _n(shifts: dict, **extra) -> dict:

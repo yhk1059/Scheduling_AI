@@ -26,7 +26,7 @@ from backend.tests import rules
 SAMPLE_PATH = Path(__file__).resolve().parents[2] / "lib" / "samples" / "shop-12.json"
 spec_adapter = TypeAdapter(ConstraintSpec)
 
-# 템플릿 12종이 바뀐 식 규칙 모양(설계 §2.5)
+# 템플릿 12종이 바뀐 식 규칙 모양(ADR-019)
 RULES = [
     rules.coverage("D", "weekday", 3, 4),
     rules.forbid("c2", "N", "D"),
@@ -111,7 +111,7 @@ OLD_BLOCKS = [
 
 @pytest.mark.parametrize("raw", OLD_BLOCKS, ids=[b["type"] for b in OLD_BLOCKS])
 def test_block_types_rejected(raw):
-    """블록 3종은 옛 형식이다(ADR-019 ★2). 요청은 식 규칙만 받는다."""
+    """블록 3종은 옛 형식이다(ADR-019). 요청은 식 규칙만 받는다."""
     with pytest.raises(ValidationError, match="does not match any of the expected tags"):
         spec_adapter.validate_python(raw)
 
@@ -396,7 +396,7 @@ def test_explain_request_wraps_schedule_request():
     ids=["update-params", "update-hardness", "params-field"],
 )
 def test_constraint_change_update_rejected(raw):
-    """블록용 update(params 교체)는 없어졌다(ADR-019 ★7). 남는 것은 disable | set_value | set_hardness."""
+    """블록용 update(params 교체)는 없어졌다(ADR-019). 남는 것은 disable | set_value | set_hardness."""
     with pytest.raises(ValidationError):
         ConstraintChange.model_validate(raw)
 

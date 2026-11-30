@@ -1,4 +1,4 @@
-"""예시 판정(설계 §4.2, 결정 ★6): 고정 시드 샘플 근무표에서 규칙 위반 사례를 결정적으로 고른다."""
+"""예시 판정(ADR-019): 고정 시드 샘플 근무표에서 규칙 위반 사례를 결정적으로 고른다."""
 
 from backend.domain.constants import EXAMPLES_PER_RULE, EXAMPLES_SAMPLES, EXAMPLES_SEED
 from backend.domain.models import RuleExample

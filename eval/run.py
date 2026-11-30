@@ -5,7 +5,7 @@ uv run python eval/run.py [--dry-run] [--gate] [--limit N] [--ids r01,r02]
 --dry-run은 API를 호출하지 않고 데이터셋만 검증한다. 실행 모드는 결과를 eval/results.md에 쓴다.
 결과에 묶음별 완전 일치율과 합격 여부(전체 90%, time-window 90%)를 낸다. --gate는 불합격이면 exit 1.
 
-채점은 의미 기준이다(설계 §7). 고정 시드 무작위 근무표와, 기대 규칙이 세는 칸을 뒤집은 근무표에서
+채점은 의미 기준이다(ADR-019). 고정 시드 무작위 근무표와, 기대 규칙이 세는 칸을 뒤집은 근무표에서
 evaluate.evaluate_rule의 위반 집합이 모두 같고 hardness(soft면 priority도)가 같으면 같은 규칙으로 본다.
 위반 하나는 그 위반을 만든 칸(넘친 쪽의 세는 칸, 모자란 쪽의 세지 않은 칸, when 조건의 세는 칸)의
 (사람 묶음, 날)로 펼친다. 그래서 같은 뜻의 다른 식 모양(window ↔ offset, 사람마다 ↔ 사람·날마다, 짝 ≤ 1 ↔ when)이 같다.

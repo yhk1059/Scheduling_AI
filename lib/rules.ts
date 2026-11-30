@@ -161,7 +161,7 @@ export interface Bound {
   name?: string;
 }
 
-/** 변환표(설계 §2.5)의 블록 모양. 프리셋 카드 제목·문장과 필요 인원 폼이 이 모양을 읽는다. */
+/** 변환표(ADR-019)의 블록 모양. 프리셋 카드 제목·문장과 필요 인원 폼이 이 모양을 읽는다. */
 export type RuleShape =
   | {
       kind: "count";
