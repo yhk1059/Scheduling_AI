@@ -6,7 +6,7 @@ import DemoVideoButton from "@/components/DemoVideo";
 import { ChangeFragment, HeroShowcase } from "@/components/HeroSequence";
 import { LandingFooter, SectionHead, body, container, section } from "@/components/landing";
 import { ui } from "@/components/ui";
-import Wordmark, { Mark } from "@/components/Wordmark";
+import { Mark } from "@/components/Wordmark";
 import { PRODUCT_NAME } from "@/lib/product";
 
 // 문제 장면: 손으로 짠 엑셀 근무표. 토요일 칸을 고치면(주황 1) 다음 날 칸이 깨진다(빨강 2). 색은 앱 근무표와 같다.
@@ -216,8 +216,7 @@ export default function Home() {
   return (
     <div className="landing flex flex-1 flex-col">
       <header className="sticky top-0 z-40 border-b border-line bg-page">
-        <div className={`${container} flex min-h-16 flex-wrap items-center justify-between gap-3 py-2`}>
-          <Wordmark size="bar" href="/" />
+        <div className={`${container} flex min-h-16 flex-wrap items-center justify-end gap-3 py-2`}>
           <nav aria-label="주요 메뉴" className="flex items-center gap-2 sm:gap-4">
             <a href="#how" className={`${ui.text} max-sm:hidden`}>사용 방법</a>
             <DemoVideoButton className={ui.text}>데모 영상</DemoVideoButton>
@@ -232,10 +231,10 @@ export default function Home() {
             <h1>
               Scheduling <span className="text-accent">AI</span>
             </h1>
-            <p className="mx-auto max-w-[640px] text-lg leading-relaxed text-balance text-body sm:text-xl">매장 조건만 말하면, 근무표는 알아서 짜 드려요.</p>
-            <div className="mt-8 flex flex-wrap justify-center gap-2.5">
+            <p className="mx-auto max-w-[640px] text-[15px] leading-relaxed text-balance text-body">직원 가능 시간과 매장 규칙을 지키는 근무표를 한 번에 만들어요.</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <Link href="/app" className={ui.primaryXl}>내 매장으로 시작하기</Link>
-              <Link href="/demo" className={ui.secondaryXl}>체험하기</Link>
+              <Link href="/demo" className={ui.secondaryXl}>로그인 없이 체험하기</Link>
             </div>
           </div>
           <div className={`${container} hero-stage`}>
