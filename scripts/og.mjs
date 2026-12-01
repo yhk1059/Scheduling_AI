@@ -21,7 +21,7 @@ const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
   .bar span { flex: 1; }
   .bar b { display: inline-flex; align-items: center; height: 52px; padding: 0 22px; border-radius: 8px; background: #155E75; color: #fff; font-size: 21px; font-weight: 500; }
 </style></head><body>
-  <div class="brand">${mark(34)}스케줄링 AI</div>
+  <div class="brand">${mark(34)}Scheduling AI</div>
   <div><h1>매장 조건은 말로,<br>근무표는 버튼 하나로</h1>
   <p>직원은 링크로 가능 시간을 칠하고, 매니저는 매장 조건을 말로 적어요.<br>막히면 이유와 해결책을 알려 드려요.</p></div>
   <div class="bar">${mark(26)}<span>마감 다음 날 오픈은 안 되게</span><b>규칙 만들기</b></div>

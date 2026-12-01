@@ -42,7 +42,7 @@ const SIZES = {
   small: { mark: 18, text: "gap-1.5 text-[13px] font-semibold" },
 };
 
-/** 워드마크: 마크 + "스케줄링 AI". href가 있으면 홈 링크다. */
+/** 워드마크: 마크 + "Scheduling AI". href가 있으면 홈 링크다. */
 export default function Wordmark({
   size,
   href,
@@ -57,7 +57,10 @@ export default function Wordmark({
   const content = (
     <>
       <Mark size={mark} tone={tone} />
-      {PRODUCT_NAME}
+      {/* 랜딩 제목과 같게 "AI"만 강조색 */}
+      <span className="whitespace-nowrap">
+        Scheduling <span className={tone === "accent" ? "text-accent" : undefined}>AI</span>
+      </span>
     </>
   );
   if (!href) return <span className={className}>{content}</span>;

@@ -5,17 +5,17 @@ const TAGLINE = "직원은 링크로 가능 시간을 칠하고, 매니저는 �
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://optimize-schedule-ai.vercel.app"),
-  title: { default: "스케줄링 AI · 근무표", template: "%s · 스케줄링 AI" },
+  title: { default: "Scheduling AI · 근무표", template: "%s · Scheduling AI" },
   description: "말로 짜는 매장 직원 근무표",
   // 메신저·SNS 미리보기. 이미지는 npm run og로 만든다.
   openGraph: {
-    title: "스케줄링 AI · 말로 짜는 매장 직원 근무표",
+    title: "Scheduling AI · 말로 짜는 매장 직원 근무표",
     description: TAGLINE,
     url: "/",
-    siteName: "스케줄링 AI",
+    siteName: "Scheduling AI",
     locale: "ko_KR",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "스케줄링 AI · 매장 조건은 말로, 근무표는 버튼 하나로" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Scheduling AI · 매장 조건은 말로, 근무표는 버튼 하나로" }],
   },
   twitter: { card: "summary_large_image" },
 };
