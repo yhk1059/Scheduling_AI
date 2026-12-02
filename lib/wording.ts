@@ -1,4 +1,5 @@
 // 화면 문구를 만드는 순수 함수(UI_GUIDE "문구"). 데이터 이름(period, hard 등)은 그대로 두고 화면에 보이는 말만 여기서 만든다.
+import { isPreferenceRule } from "./availability";
 import { monthDay, periodDays, type PeriodRange, type PeriodUnit } from "./period";
 import { normalizeRule, ruleShape, type Bound } from "./rules";
 import { COVERAGE_SOURCE_TEXT, homeSummary, upcomingRange, type Shop, type WorkPeriod } from "./store";
@@ -450,6 +451,7 @@ const hasOffset = (b: RequireBody) => [b.when, b.then].flatMap((c) => (!c ? [] :
 /** 카드 제목: 변환표 모양의 이름. 맞는 이름이 없으면 조건 규칙(when)·순서 규칙(날짜 이동)·세는 규칙·고르게 규칙. */
 export function presetName(c: ConstraintSpec): string {
   if (c.type === "fixed_assignment") return "고정 근무";
+  if (isPreferenceRule(c.id)) return "선호 시간";
   const s = ruleShape(c);
   if (s) return shapeName(s, c.hardness ?? (c.body.kind === "balance" ? "soft" : "hard"));
   if (c.body.kind === "balance") return "고르게 나누기";

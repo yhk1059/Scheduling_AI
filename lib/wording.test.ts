@@ -343,6 +343,12 @@ describe("presetName / describeRule: 새 모양", () => {
     expect(d(count(want, hard))).toEqual(["근무 횟수", "정유진 11/20 피크 1번 이상"]);
   });
 
+  it("직원이 칠한 선호(pref- id)는 선호 시간", () => {
+    const want: CountSpec = { people: { ids: ["e03"] }, days: { days: [20] }, shifts: { in: ["P"] }, per: "person", min: 1 };
+    const pref = { ...count(want, { hardness: "soft", priority: "low" }), id: "pref-e03-0" } as ConstraintSpec;
+    expect(d(pref)).toEqual(["선호 시간", "정유진 · 11/20 · 피크 희망"]);
+  });
+
   it("명단에 없는 직원", () => {
     const leave: CountSpec = { people: { ids: ["e99"] }, days: { days: [20] }, shifts: { not_in: ["O"] }, per: "person", max: 0 };
     expect(d(count(leave))).toEqual(["휴가", "(명단에 없는 직원) · 11/20 · 휴무"]);
