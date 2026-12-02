@@ -21,6 +21,8 @@ from backend.domain.constants import (
     EXAMPLES_SEED,
     EXAMPLES_TIME_BUDGET_S,
     MAX_AVAILABILITY_RULES,
+    MAX_PREFERENCE_RULES,
+    PREFERENCE_RULE_PREFIX,
     MAX_CONSTRAINTS,
     MAX_FIXED_ASSIGNMENTS,
     MAX_EMPLOYEES,
@@ -203,6 +205,24 @@ def _is_availability_rule(c: Any) -> bool:
     )
 
 
+def _is_preference_rule(c: Any) -> bool:
+    """직원 선호 규칙 모양인지(ADR-028, lib/availability.ts): 사람마다 고른 칸의 수 ≥ 숫자인 가능하면 규칙."""
+    if not isinstance(c, dict) or not str(c.get("id", "")).startswith(PREFERENCE_RULE_PREFIX):
+        return False
+    body = c.get("body")
+    if c.get("type") != "rule" or c.get("hardness") != "soft" or not isinstance(body, dict) or body.get("when"):
+        return False
+    for_each, then = body.get("for_each"), body.get("then")
+    return (
+        body.get("kind") == "require"
+        and isinstance(for_each, dict)
+        and for_each.get("per") == "person"
+        and isinstance(then, dict)
+        and then.get("op") == "ge"
+        and isinstance(then.get("right"), int)
+    )
+
+
 def _check_limits(data: Any) -> None:
     """Pydantic 검증 전에 개수와 길이만 가볍게 확인한다."""
     if not isinstance(data, dict):
@@ -225,7 +245,10 @@ def _check_limits(data: Any) -> None:
             avail = sum(1 for c in constraints if _is_availability_rule(c))
             if avail > MAX_AVAILABILITY_RULES:
                 raise ApiError(413, "PAYLOAD_TOO_LARGE", f"가능 시간 규칙은 최대 {MAX_AVAILABILITY_RULES}개입니다")
-            if len(constraints) - fixed - avail > MAX_CONSTRAINTS:
+            pref = sum(1 for c in constraints if _is_preference_rule(c))
+            if pref > MAX_PREFERENCE_RULES:
+                raise ApiError(413, "PAYLOAD_TOO_LARGE", f"선호 시간 규칙은 최대 {MAX_PREFERENCE_RULES}개입니다")
+            if len(constraints) - fixed - avail - pref > MAX_CONSTRAINTS:
                 raise ApiError(413, "PAYLOAD_TOO_LARGE", f"제약은 최대 {MAX_CONSTRAINTS}개입니다")
             if fixed > MAX_FIXED_ASSIGNMENTS:
                 raise ApiError(413, "PAYLOAD_TOO_LARGE", f"고정 근무는 최대 {MAX_FIXED_ASSIGNMENTS}개입니다")

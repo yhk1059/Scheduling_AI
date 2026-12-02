@@ -37,6 +37,9 @@ DEFAULT_SHIFTS: list[tuple[str, str, float, str | None, str | None]] = [
 # 직원 가능 시간에서 만든 규칙의 id 접두사. 완화 제안 대상이 아니다
 AVAILABILITY_RULE_PREFIX = "avail-"
 MAX_AVAILABILITY_RULES = MAX_EMPLOYEES * (MAX_SHIFT_CODES - 1)  # 직원 × 휴무 뺀 코드. 규칙·요청 상한과 따로 센다
+# 직원 선호 시간에서 만든 가능하면 규칙의 id 접두사(ADR-028). 직원·근무조 집합이 같은 날끼리 묶어 직원마다 날 수 이하로 생긴다
+PREFERENCE_RULE_PREFIX = "pref-"
+MAX_PREFERENCE_RULES = MAX_EMPLOYEES * MAX_PERIOD_DAYS  # 규칙·요청 상한과 따로 센다
 
 # Supabase Auth 호출 시간 제한 (초)
 AUTH_TIMEOUT_S = 5

@@ -4,7 +4,15 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 
 import { ApiError, errorMessage, explain, solve } from "@/lib/api";
 import { toScheduleCsv } from "@/lib/csv";
-import { availabilityFromLinks, coversShift, isAvailabilityRule, mergeAvailabilityConflicts, unsubmittedCause } from "@/lib/availability";
+import {
+  availabilityFromLinks,
+  coversShift,
+  isAvailabilityRule,
+  isPreferenceRule,
+  mergeAvailabilityConflicts,
+  preferredFromLinks,
+  unsubmittedCause,
+} from "@/lib/availability";
 import { coverageDays } from "@/lib/coverage-conflict";
 import { demoExplanation } from "@/lib/demo";
 import { coverageShortages, type Shortage } from "@/lib/shortage";
@@ -179,7 +187,8 @@ async function readAvailability(periodId: string): Promise<boolean> {
   const period = s.periods.find((p) => p.id === periodId);
   if (period?.status !== "draft") return false;
   try {
-    return s.setAvailability(periodId, availabilityFromLinks(await loadAvailabilityLinks(period.start_date)));
+    const rows = await loadAvailabilityLinks(period.start_date);
+    return s.setAvailability(periodId, availabilityFromLinks(rows), preferredFromLinks(rows));
   } catch (e) {
     throw new ApiError("NETWORK", String(e));
   }
@@ -226,12 +235,12 @@ export function useSolve(periodId: string) {
     try {
       await readAvailability(periodId);
       const req = buildRequest();
-      const usedAvailability = useAppStore.getState().periods.find((p) => p.id === periodId)!.availability;
+      const used = useAppStore.getState().periods.find((p) => p.id === periodId)!;
       const res = await solve(req);
       // 풀이 중 입력이 바뀌면 버린다(남은 결과에는 stale 배지가 뜬다)
       if (res.input_version !== useAppStore.getState().inputVersion) return;
       if (res.status === "ok") {
-        setResult(periodId, res.result, req.carry_over ?? [], usedAvailability);
+        setResult(periodId, res.result, req.carry_over ?? [], used.availability, used.preferred ?? {});
         setOutcome(null);
       } else if (res.status === "timeout") {
         setOutcome({ kind: "timeout", version: res.input_version });
@@ -470,7 +479,8 @@ export function ScheduleBody({
   const selectedEmployee = selected && employees.find((n) => n.id === selected.employeeId);
   const currentCode = selected && result?.assignments[selected.employeeId]?.[selected.day - 1];
   const cellRules = reviewPanel && selected && selectedEmployee && result ? constraints.filter((c) => {
-    if (c.enabled === false || c.type === "fixed_assignment" || isAvailabilityRule(c.id)) return false;
+    // 가능·선호 시간 규칙은 직원이 낸 것이라 칸 패널에서 켜고 끄지 않는다
+    if (c.enabled === false || c.type === "fixed_assignment" || isAvailabilityRule(c.id) || isPreferenceRule(c.id)) return false;
     const shape = ruleShape(c);
     const scope = c.body.kind === "require" ? c.body.for_each : c.body;
     const people = scope.people;

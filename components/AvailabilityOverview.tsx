@@ -53,6 +53,7 @@ export default function AvailabilityOverview({
             </div>
             <ul aria-label="근무조 범례" className="flex flex-wrap gap-2">
               {codes.map((shift) => <li key={shift.code} className={`${ui.badge} gap-1 ${codeClass(shift.code, config)}`}><span className="font-mono">{shift.code}</span> {shift.name}</li>)}
+              <li className={`${ui.badge} gap-1 text-body`}><span aria-hidden="true" className="size-1.5 rounded-full bg-ink" /> 선호</li>
             </ul>
             <table aria-label="직원별 가능 시간" className="w-full table-fixed border-collapse text-center">
               <thead>
@@ -76,21 +77,27 @@ export default function AvailabilityOverview({
                       {shown.map((d) => {
                         const slots = row?.slots[d.date] ?? [];
                         const ok = codes.filter((shift) => coversShift(slots, shift, config));
-                        const time = !row?.submitted_at ? "미제출" : slots.map(([start, end]) => `${start}~${end}`).join(" · ") || "가능 시간 없음";
+                        const prefSlots = row?.preferred?.[d.date] ?? [];
+                        const liked = new Set(ok.filter((shift) => prefSlots.length > 0 && coversShift(prefSlots, shift, config)).map((s) => s.code));
+                        const prefTime = prefSlots.length ? ` (선호 ${prefSlots.map(([start, end]) => `${start}~${end}`).join(" · ")})` : "";
+                        const time = !row?.submitted_at ? "미제출" : (slots.map(([start, end]) => `${start}~${end}`).join(" · ") || "가능 시간 없음") + prefTime;
                         const key = `${n.id}|${d.date}`;
                         const open = openCell === key;
                         return (
                           <td key={d.date} className="px-0.5 py-1.5">
                             <button
                               type="button"
-                              aria-label={`${n.name} ${label(d)} ${ok.length ? ok.map((s) => s.name).join("·") + " 가능" : "근무 불가"}, ${time}`}
+                              aria-label={`${n.name} ${label(d)} ${ok.length ? ok.map((s) => s.name + (liked.has(s.code) ? "(선호)" : "")).join("·") + " 가능" : "근무 불가"}, ${time}`}
                               aria-expanded={open}
                               onClick={(e) => { e.stopPropagation(); setSelectedId(n.id); setOpenCell(open ? null : key); }}
                               onBlur={() => setOpenCell((c) => (c === key ? null : c))}
                               className={`group relative flex h-8 w-full items-center justify-center gap-0.5 rounded-md px-0.5 focus-visible:outline-2 focus-visible:outline-accent ${ok.length ? "hover:bg-pressed" : "border border-dashed border-line-strong"}`}
                             >
                               {ok.map((shift) => (
-                                <span key={shift.code} aria-hidden="true" className={`flex h-6 min-w-0 max-w-6 flex-1 items-center justify-center rounded font-mono text-[11px]! ${codeClass(shift.code, config)}`}>{shift.code}</span>
+                                <span key={shift.code} aria-hidden="true" className={`relative flex h-6 min-w-0 max-w-6 flex-1 items-center justify-center rounded font-mono text-[11px]! ${codeClass(shift.code, config)}`}>
+                                  {shift.code}
+                                  {liked.has(shift.code) && <span className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-ink ring-1 ring-white" />}
+                                </span>
                               ))}
                               <span aria-hidden="true" className={`pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 font-mono text-[11px] text-white ${open ? "block" : "hidden group-hover:block"}`}>{time}</span>
                             </button>
@@ -116,7 +123,15 @@ export default function AvailabilityOverview({
                 {shown.map((d) => (
                   <div key={d.date} className="flex items-baseline justify-between gap-2 border-b border-line py-1.5 text-sm last:border-b-0">
                     <dt className="shrink-0">{label(d)}</dt>
-                    <dd className="text-right text-body">{(selectedRow.slots[d.date] ?? []).map(([start, end]) => `${start}~${end}`).join(" · ") || "가능 시간 없음"}</dd>
+                    <dd className="text-right text-body">
+                      {(selectedRow.slots[d.date] ?? []).map(([start, end]) => `${start}~${end}`).join(" · ") || "가능 시간 없음"}
+                      {(selectedRow.preferred?.[d.date] ?? []).length > 0 && (
+                        <span className="block text-xs">
+                          <span className="rounded bg-ink px-1 text-white">선호</span>{" "}
+                          <span className="font-mono">{selectedRow.preferred![d.date].map(([start, end]) => `${start}~${end}`).join(" · ")}</span>
+                        </span>
+                      )}
+                    </dd>
                   </div>
                 ))}
               </dl>

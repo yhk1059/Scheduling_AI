@@ -16,6 +16,7 @@ from backend.domain.constants import (
     MAX_EMPLOYEES,
     MAX_OFFSET,
     MAX_OFFSET_SPAN,
+    MAX_PREFERENCE_RULES,
     MAX_PROPOSALS,
     MAX_RULE_CMPS,
     MAX_RULE_VALUES,
@@ -24,6 +25,7 @@ from backend.domain.constants import (
     MAX_TEXT_CHARS,
     MAX_WINDOW_DAYS,
     MIN_OFFSET,
+    PREFERENCE_RULE_PREFIX,
     PROPOSAL_VERIFY_TIME_LIMIT_S,
 )
 from backend.llm.client import LLMConfigError, LLMUnavailableError, ToolCallResult
@@ -573,6 +575,50 @@ def test_constraint_cap_still_counts_other_rules_beside_availability():
     data = sample()
     data["constraints"] = [{"id": f"r{i}"} for i in range(MAX_CONSTRAINTS + 1)] + [_avail(f"{AVAILABILITY_RULE_PREFIX}0", "n1", 1, "D")]
     assert_error(client.post("/api/py/solve", json=data), 413, "PAYLOAD_TOO_LARGE")
+
+
+def _pref(cid: str, nid: str, days: list[int], shifts: list[str]) -> dict:
+    """직원 선호 규칙 모양(ADR-028): 그 날들에 고른 근무인 칸의 수 ≥ 날 수, 가능하면."""
+    body = require("person", cmp(cnt({"in": shifts}), "ge", len(days)), people={"ids": [nid]}, days={"days": days})
+    return con(cid, body, hardness="soft", scope="period", priority="low")
+
+
+def test_solve_accepts_preference_rules_beyond_constraint_cap():
+    # 선호 규칙은 직원 × 날짜 묶음마다 생겨 규칙·요청 200개 상한과 따로 센다
+    data = sample()
+    nid = data["employees"][0]["id"]
+    rules = [_pref(f"{PREFERENCE_RULE_PREFIX}{i}", nid, [1], ["D"]) for i in range(MAX_CONSTRAINTS + 1)]
+    data["constraints"] = data["constraints"] + rules
+    r = client.post("/api/py/solve", json=data)
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+
+
+def test_413_too_many_preference_rules():
+    data = sample()
+    data["constraints"] = [_pref(f"{PREFERENCE_RULE_PREFIX}{i}", "n1", [1], ["D"]) for i in range(MAX_PREFERENCE_RULES + 1)]
+    assert_error(client.post("/api/py/solve", json=data), 413, "PAYLOAD_TOO_LARGE")
+
+
+def test_preference_prefix_alone_does_not_exempt_rule_from_constraint_cap():
+    # 선호 모양이 아닌 규칙(반드시)은 id가 pref-로 시작해도 일반 규칙으로 센다
+    data = sample()
+    hard = {**_pref("x", "n1", [1], ["D"]), "hardness": "hard"}
+    data["constraints"] = [{**hard, "id": f"{PREFERENCE_RULE_PREFIX}{i}"} for i in range(MAX_CONSTRAINTS + 1)]
+    assert_error(client.post("/api/py/solve", json=data), 413, "PAYLOAD_TOO_LARGE")
+
+
+def test_preference_rule_steers_assignment_and_counts_as_wish():
+    # 선호 규칙은 기존 희망 모양이라 솔버가 반영하고 희망 반영 수에 들어간다
+    data = sample()
+    first = client.post("/api/py/solve", json=data).json()["result"]["assignments"]
+    nid, row = next(iter(first.items()))
+    want = next(s for s in ("D", "E", "N") if s != row[0])
+    data["constraints"] = data["constraints"] + [_pref(f"{PREFERENCE_RULE_PREFIX}{nid}-0", nid, [1], [want])]
+    body = client.post("/api/py/solve", json=data).json()
+    assert body["status"] == "ok"
+    assert body["result"]["assignments"][nid][0] == want
+    assert body["result"]["summary"]["preferences_met"] >= 1
 
 
 def test_413_too_many_fixed_assignments():

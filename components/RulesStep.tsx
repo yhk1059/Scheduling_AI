@@ -23,7 +23,7 @@ import {
 import type { ConstraintSpec } from "@/lib/types.gen";
 
 import { LOGIN_ERROR } from "./Account";
-import ConstraintCard, { ShiftChangeCardView } from "./ConstraintCard";
+import ConstraintCard, { ShiftChangeCardView, StaffPreferenceCard } from "./ConstraintCard";
 import { useStartOwnShop } from "./Demo";
 import { ui } from "./ui";
 import { Mark } from "./Wordmark";
@@ -410,6 +410,7 @@ export default function RulesStep({
           </ul>
         </section>
       )))}
+      {scope === "shop" && <StaffPreferenceCard />}
     </div>
   );
 
@@ -426,6 +427,7 @@ export default function RulesStep({
           </div>
         )}
         <div className={scope === "period" ? "flex flex-col gap-3" : "grid grid-cols-1 gap-4 md:grid-cols-2"}>
+          {scope === "shop" && <StaffPreferenceCard />}
           {items.map(renderItem)}
         </div>
       </div>

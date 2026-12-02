@@ -860,6 +860,20 @@ describe("가능 시간", () => {
     expect(availabilityChanged(period())).toBe(true);
   });
 
+  it("선호 시간은 가능 시간과 함께 넣고, 선호만 바뀌어도 달라진 것으로 본다(ADR-028)", () => {
+    const { store, id, period } = withPeriod();
+    const PREF = { e01: { "2026-11-02": [["09:00", "12:00"]] } } as Record<string, AvailabilitySlots>;
+    expect(period().preferred ?? {}).toEqual({});
+    expect(store.getState().setAvailability(id, SLOTS)).toBe(true);
+    store.getState().setResult(id, result({ e01: ["D"] }), []);
+    expect(store.getState().setAvailability(id, SLOTS, PREF)).toBe(true);
+    expect(period().preferred).toEqual(PREF);
+    expect(availabilityChanged(period())).toBe(true);
+    store.getState().setResult(id, result({ e01: ["D"] }), []);
+    expect(availabilityChanged(period())).toBe(false);
+    expect(store.getState().setAvailability(id, SLOTS, PREF)).toBe(false);
+  });
+
   it("시작일을 미루면 가능 시간을 비운다(링크가 새로 만들어진다)", () => {
     const { store, id, period } = withPeriod();
     store.getState().setAvailability(id, SLOTS);
@@ -867,6 +881,46 @@ describe("가능 시간", () => {
     store.getState().postponeStart(id, dateOfDay(period(), 3));
     expect(period().availability).toEqual({});
     expect(period().availabilityUsed).toBeNull();
+    expect(period().preferred ?? {}).toEqual({});
+  });
+});
+
+describe("직원 선호 반영 (ADR-028)", () => {
+  const withPref = () => {
+    const ctx = withPeriod();
+    const start = ctx.period().start_date;
+    const slots = { [start]: [["07:00", "15:00"]] } as AvailabilitySlots;
+    ctx.store.getState().setAvailability(ctx.id, { e01: slots }, { e01: slots });
+    return ctx;
+  };
+  const prefRules = (ctx: ReturnType<typeof withPeriod>) =>
+    toScheduleRequest(ctx.store.getState().shop!, ctx.period(), ctx.store.getState().periods, TODAY).constraints!.filter((c) =>
+      c.id.startsWith("pref-"),
+    ) as Rule[];
+
+  it("선호 시간을 가능하면 규칙으로 더하고 기본 중요도는 낮음이다", () => {
+    const ctx = withPref();
+    const rules = prefRules(ctx);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({ id: "pref-e01-0", hardness: "soft", priority: "low", source_text: "이영희 선호 시간" });
+    expect(ctx.store.getState().shop!.rules.some((r) => r.id.startsWith("pref-"))).toBe(false);
+  });
+
+  it("setStaffPreference로 중요도를 바꾸거나 끄고, 입력 버전을 올린다", () => {
+    const ctx = withPref();
+    const v = ctx.store.getState().inputVersion;
+    ctx.store.getState().setStaffPreference("high");
+    expect(ctx.store.getState().inputVersion).toBeGreaterThan(v);
+    expect(prefRules(ctx)[0].priority).toBe("high");
+    ctx.store.getState().setStaffPreference("off");
+    expect(prefRules(ctx)).toEqual([]);
+  });
+
+  it("③ 요약의 가능하면 수에 선호 규칙은 세지 않는다", () => {
+    const ctx = withPref();
+    const { shop, periods } = ctx.store.getState();
+    const before = scheduleInputs(shop!, { ...ctx.period(), preferred: {} }, periods).soft;
+    expect(scheduleInputs(shop!, ctx.period(), periods).soft).toBe(before);
   });
 });
 

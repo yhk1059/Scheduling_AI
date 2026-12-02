@@ -10,6 +10,14 @@ export type AvailabilitySlots = Record<string, TimeRange[]>;
 /** backend/domain/constants.py AVAILABILITY_RULE_PREFIX */
 export const AVAILABILITY_RULE_PREFIX = "avail-";
 
+/** backend/domain/constants.py PREFERENCE_RULE_PREFIX (ADR-028) */
+export const PREFERENCE_RULE_PREFIX = "pref-";
+
+/** 직원 선호 시간 규칙인지. 요청에 담을 때만 만들고 매장 조건에 저장하지 않는다. */
+export function isPreferenceRule(id: string): boolean {
+  return id.startsWith(PREFERENCE_RULE_PREFIX);
+}
+
 /** 가능 시간 규칙인지. 끄거나 완화할 수 없다. */
 export function isAvailabilityRule(id: string): boolean {
   return id.startsWith(AVAILABILITY_RULE_PREFIX);
@@ -173,6 +181,17 @@ export function availabilityFromLinks(rows: { employee_id: string; slots: Availa
   return Object.fromEntries(rows.filter((r) => Object.keys(r.slots).length > 0).map((r) => [r.employee_id, r.slots]));
 }
 
+/** 링크 행들 → 직원 id별 선호 시간(ADR-028). 선호가 비었거나 가능 시간이 없는 행은 뺀다. */
+export function preferredFromLinks(
+  rows: { employee_id: string; slots: AvailabilitySlots; preferred?: AvailabilitySlots | null }[],
+): Record<string, AvailabilitySlots> {
+  return Object.fromEntries(
+    rows
+      .filter((r) => Object.keys(r.slots).length > 0 && r.preferred && Object.keys(r.preferred).length > 0)
+      .map((r) => [r.employee_id, r.preferred!]),
+  );
+}
+
 export function sameAvailability(a: Record<string, AvailabilitySlots>, b: Record<string, AvailabilitySlots>): boolean {
   return stableJson(a) === stableJson(b);
 }
@@ -237,5 +256,105 @@ export function availabilityRules(
         },
       } as Rule) as Rule;
     });
+  });
+}
+
+/** 직원 화면의 붓(ADR-028). 선호 칸은 가능 칸이기도 하다. */
+export type Brush = "available" | "preferred";
+/** 칠한 상태: cells는 가능(선호 포함), preferred는 그중 선호. */
+export interface Paint {
+  cells: Set<string>;
+  preferred: Set<string>;
+}
+
+function applyPaint(p: Paint, brush: Brush, keys: string[], undo: boolean): Paint {
+  const cells = new Set(p.cells);
+  const preferred = new Set(p.preferred);
+  for (const key of keys) {
+    if (brush === "available" && undo) {
+      cells.delete(key);
+      preferred.delete(key);
+    } else if (brush === "available") {
+      cells.add(key);
+    } else if (undo) {
+      preferred.delete(key);
+    } else {
+      cells.add(key);
+      preferred.add(key);
+    }
+  }
+  return { cells, preferred };
+}
+
+/**
+ * 드래그 한 번(applyDrag와 같은 직사각형). 가능 붓은 시작 칸이 칠해져 있으면 선호까지 지우고 아니면 가능으로 칠한다.
+ * 선호 붓은 시작 칸이 선호면 가능으로 되돌리고 아니면 선호로 칠한다(빈 칸도 가능이 된다).
+ */
+export function paintDrag(p: Paint, brush: Brush, dates: string[], start: number, end: number): Paint {
+  const first = cellKey(dates[0], start);
+  const undo = brush === "available" ? p.cells.has(first) : p.preferred.has(first);
+  const keys = dates.flatMap((date) =>
+    Array.from({ length: Math.abs(end - start) + 1 }, (_, i) => cellKey(date, Math.min(start, end) + i)),
+  );
+  return applyPaint(p, brush, keys, undo);
+}
+
+/** 근무조 칩·[종일]. 범위가 지금 붓으로 다 칠해져 있으면 되돌리고(가능 붓은 지우고), 아니면 칠한다. */
+export function paintSpan(p: Paint, brush: Brush, date: string, span: SlotSpan): Paint {
+  const undo = spanPainted(brush === "available" ? p.cells : p.preferred, date, span);
+  const keys = Array.from({ length: span[1] - span[0] + 1 }, (_, i) => cellKey(date, span[0] + i));
+  return applyPaint(p, brush, keys, undo);
+}
+
+/** from 날의 가능과 선호를 to 날들에 더한다(copyDay와 같은 합집합). */
+export function copyPaintDay(p: Paint, from: string, to: string[]): Paint {
+  return { cells: copyDay(p.cells, from, to), preferred: copyDay(p.preferred, from, to) };
+}
+
+/**
+ * 직원 선호 시간 → 가능하면 규칙(ADR-028). 날마다 선호가 시각을 완전히 덮는 근무조 집합을 구하고,
+ * 직원·집합이 같은 날끼리 묶어 "그 날들에 이 근무조 중 하나인 칸의 수 ≥ 날 수"를 만든다. 기존 희망 요청과 같은 모양이다.
+ * 칸 고정한 날, 꺼진 코드, 휴무는 뺀다.
+ */
+export function preferenceRules(
+  employees: { id: string; name: string }[],
+  config: ShopConfig,
+  period: PeriodRange,
+  preferredByEmployee: Record<string, AvailabilitySlots>,
+  fixedCells: { employee_id: string; day: number }[],
+  priority: NonNullable<Rule["priority"]>,
+): Rule[] {
+  const fixed = new Set(fixedCells.map((c) => `${c.employee_id}@${c.day}`));
+  const codes = config.shifts.filter((s) => s.code !== OFF_CODE && s.active !== false);
+  return employees.flatMap((employee) => {
+    const slots = preferredByEmployee[employee.id];
+    if (!slots) return [];
+    const groups = new Map<string, { shifts: string[]; days: number[] }>();
+    for (let day = 1; day <= period.length; day++) {
+      if (fixed.has(`${employee.id}@${day}`)) continue;
+      const ranges = slots[dateOfDay(period, day)] ?? [];
+      const shifts = ranges.length ? codes.filter((s) => coversShift(ranges, s, config)).map((s) => s.code) : [];
+      if (!shifts.length) continue;
+      const key = shifts.join(",");
+      const group = groups.get(key) ?? { shifts, days: [] };
+      group.days.push(day);
+      groups.set(key, group);
+    }
+    return [...groups.values()].map(
+      ({ shifts, days }, i) =>
+        normalizeRule({
+          id: `${PREFERENCE_RULE_PREFIX}${employee.id}-${i}`,
+          type: "rule",
+          scope: "period",
+          hardness: "soft",
+          priority,
+          source_text: `${employee.name} 선호 시간`,
+          body: {
+            kind: "require",
+            for_each: { per: "person", people: { ids: [employee.id] }, days: { days } },
+            then: { left: { shifts: { in: shifts } }, op: "ge", right: days.length },
+          },
+        } as Rule) as Rule,
+    );
   });
 }

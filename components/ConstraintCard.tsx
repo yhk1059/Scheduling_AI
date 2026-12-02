@@ -259,6 +259,36 @@ function PrioritySelect({ value, disabled, onChange }: { value: Priority; disabl
   );
 }
 
+/** 직원 선호 반영 기본 카드(ADR-028). 식·예시·반드시 토글 없이 중요도와 끄기만 있다. */
+export function StaffPreferenceCard() {
+  const level = useAppStore((s) => s.shop?.staffPreference ?? "low");
+  const setStaffPreference = useAppStore((s) => s.setStaffPreference);
+  const off = level === "off";
+  return (
+    <article className={`${CARD} ${off ? "border-line" : "border-line-strong"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className={ui.cardTitle}>직원 선호 반영</h3>
+        <span className={`${ui.badge} bg-soft text-body`}>가능하면</span>
+      </div>
+      <Reading sentence="직원이 칠한 선호 시간을 되도록 반영해요" dim={off} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span title="매장마다 처음부터 있는 규칙이에요. 지울 수는 없고 끌 수 있어요" className={`${ui.badge} bg-soft text-body`}>
+            기본 규칙
+          </span>
+          {off && <span className={`${ui.badge} bg-soft text-muted`}>매장 조건에서 꺼짐</span>}
+        </div>
+        <div className="flex items-center gap-3">
+          <PrioritySelect value={off ? "low" : level} disabled={off} onChange={(p) => setStaffPreference(p)} />
+          <button type="button" onClick={() => setStaffPreference(off ? "low" : "off")} className={ui.textSm}>
+            {off ? "다시 켜기" : "매장 조건에서 끄기"}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 /** 설정 변경 카드(근무 형태). [적용]하면 근무 형태가 바뀌고, 삭제하면 딸린 규칙 카드도 지운다. */
 export function ShiftChangeCardView({ card }: { card: ShiftChangeCard }) {
   const config = useAppStore((s) => s.shop?.config);

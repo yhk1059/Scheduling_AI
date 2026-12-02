@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { applyDrag, cellKey, copyDay, cellsFromSlots, SLOT_COUNT, slotLabel, slotsFromCells } from "@/lib/availability";
+import { cellKey, cellsFromSlots, copyPaintDay, paintDrag, SLOT_COUNT, slotLabel, slotsFromCells, type Brush, type Paint } from "@/lib/availability";
 import { formatRange, periodDays, type PeriodDay } from "@/lib/period";
 import { getAvailability, getAvailabilityRoster, submitAvailability, type AvailabilityRoster, type EmployeeAvailability, type RosterShift } from "@/lib/supabase";
 
 import { ui } from "./ui";
 import EmployeeSchedule from "./EmployeeSchedule";
-import MobileCalendar from "./MobileCalendar";
+import MobileCalendar, { BrushPicker } from "./MobileCalendar";
 import Wordmark from "./Wordmark";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -213,15 +213,17 @@ function Calendar({
   const [page, setPage] = useState(0);
   const shown = days.slice(page * DAYS_PER_PAGE, (page + 1) * DAYS_PER_PAGE);
 
-  const [cells, setCells] = useState(() => cellsFromSlots(link.slots));
+  const [paint, setPaint] = useState<Paint>(() => ({ cells: cellsFromSlots(link.slots), preferred: cellsFromSlots(link.preferred ?? {}) }));
+  const { cells, preferred } = paint;
+  const [brush, setBrush] = useState<Brush>("available");
   const [locked, setLocked] = useState(link.locked);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const updateCells = (next: Set<string>) => {
-    setCells(next);
+  const updatePaint = (next: Paint) => {
+    setPaint(next);
     setStatus("idle");
   };
-  // 드래그 중: 시작할 때의 칸과 시작 칸. 지나간 범위(시작 열~지금 열 × 시작 칸~지금 칸)는 언제나 base에서 다시 계산한다
-  const drag = useRef<{ base: Set<string>; startDate: string; start: number } | null>(null);
+  // 드래그 중: 시작할 때의 칸과 붓, 시작 칸. 지나간 범위(시작 열~지금 열 × 시작 칸~지금 칸)는 언제나 base에서 다시 계산한다
+  const drag = useRef<{ base: Paint; brush: Brush; startDate: string; start: number } | null>(null);
   const [dragSpan, setDragSpan] = useState<{ fromCol: number; toCol: number; start: number; end: number } | null>(null);
 
   const goPage = (next: number) => {
@@ -242,31 +244,31 @@ function Calendar({
 
   const startDrag = (col: number, slot: number) => {
     const date = shown[col].date;
-    drag.current = { base: cells, startDate: date, start: slot };
+    drag.current = { base: paint, brush, startDate: date, start: slot };
     setDragSpan({ fromCol: col, toCol: col, start: slot, end: slot });
-    updateCells(applyDrag(cells, [date], slot, slot));
+    updatePaint(paintDrag(paint, brush, [date], slot, slot));
   };
   const moveDrag = (col: number, slot: number) => {
     const d = drag.current;
     if (!d) return;
     const from = shown.findIndex((day) => day.date === d.startDate);
     if (from < 0) return;
-    // 시작 열을 맨 앞에 둔다: applyDrag는 dates[0]의 시작 칸으로 칠할지 지울지 정한다
+    // 시작 열을 맨 앞에 둔다: paintDrag는 dates[0]의 시작 칸으로 칠할지 되돌릴지 정한다
     const dates = [d.startDate, ...shown.slice(Math.min(from, col), Math.max(from, col) + 1).map((day) => day.date).filter((date) => date !== d.startDate)];
     setDragSpan({ fromCol: from, toCol: col, start: d.start, end: slot });
-    setCells(applyDrag(d.base, dates, d.start, slot));
+    setPaint(paintDrag(d.base, d.brush, dates, d.start, slot));
   };
   const copyToAll = (date: string) => {
-    updateCells(copyDay(cells, date, days.map((d) => d.date)));
+    updatePaint(copyPaintDay(paint, date, days.map((d) => d.date)));
   };
   const toggle = (date: string, slot: number) => {
-    updateCells(applyDrag(cells, [date], slot, slot));
+    updatePaint(paintDrag(paint, brush, [date], slot, slot));
   };
 
   const submit = async () => {
     setStatus("saving");
     try {
-      const res = await submitAvailability(token, slotsFromCells(cells));
+      const res = await submitAvailability(token, slotsFromCells(cells), slotsFromCells(preferred));
       if (res === "not_found") return onGone();
       if (res === "locked") {
         setLocked(true);
@@ -286,8 +288,10 @@ function Calendar({
         link={link}
         days={days}
         shifts={shifts}
-        cells={cells}
-        onCells={updateCells}
+        paint={paint}
+        onPaint={updatePaint}
+        brush={brush}
+        onBrush={setBrush}
         locked={locked}
         status={status}
         onSubmit={() => void submit()}
@@ -325,6 +329,13 @@ function Calendar({
           </button>
         </header>
 
+        {!locked && (
+          <div className="mb-2 flex items-center gap-3">
+            <BrushPicker brush={brush} onBrush={setBrush} />
+            <p className="text-xs font-medium text-muted">선호는 일하고 싶은 시간이에요. 가능한 시간 중에서 골라 주세요</p>
+            <Legend />
+          </div>
+        )}
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_260px] grid-rows-[minmax(0,1fr)] gap-5">
           <div
             className="grid select-none self-start overflow-hidden rounded-lg border border-line bg-white"
@@ -351,13 +362,14 @@ function Calendar({
               SLOTS.map((slot) => {
                 const [from, to] = slotLabel(slot);
                 const on = cells.has(cellKey(d.date, slot));
+                const liked = preferred.has(cellKey(d.date, slot));
                 return (
                   <button
                     key={slot}
                     type="button"
                     aria-pressed={on}
                     aria-disabled={locked || undefined}
-                    aria-label={`${d.month}월 ${d.dom}일 ${from}~${to}`}
+                    aria-label={`${d.month}월 ${d.dom}일 ${from}~${to}${liked ? " · 선호" : ""}`}
                     style={{ gridColumn: col + 2, gridRow: slot + 2 }}
                     onMouseDown={(e) => {
                       if (locked || e.button !== 0) return;
@@ -373,7 +385,7 @@ function Calendar({
                     }}
                     className={`min-h-0 border-l border-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
                       slot % 2 === 0 ? "border-t border-t-line" : "border-t border-t-soft"
-                    } ${on ? "bg-accent" : isWeekend(d) ? "bg-soft" : "bg-white"} ${locked ? "cursor-not-allowed" : "cursor-pointer"}`}
+                    } ${liked ? "bg-ink" : on ? "bg-accent" : isWeekend(d) ? "bg-soft" : "bg-white"} ${locked ? "cursor-not-allowed" : "cursor-pointer"}`}
                   />
                 );
               }),
@@ -391,7 +403,7 @@ function Calendar({
           </div>
 
           <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-            <PaintedSummary days={shown} cells={cells} onCopy={locked ? undefined : copyToAll} />
+            <PaintedSummary days={shown} cells={cells} preferred={preferred} onCopy={locked ? undefined : copyToAll} />
             {shifts.length > 0 && <ShiftsCard shifts={shifts} />}
             {!locked && (
               <div className="flex flex-col gap-1 px-1 text-xs font-medium text-muted">
@@ -441,8 +453,19 @@ function Calendar({
 }
 
 /** 지금 보이는 주에 칠한 시간. 이어진 칸은 구간 하나로 보여 준다. onCopy가 있으면(잠기지 않음) 구간이 있는 날마다 [모든 날에 복사]를 둔다. */
-function PaintedSummary({ days, cells, onCopy }: { days: PeriodDay[]; cells: Set<string>; onCopy?: (date: string) => void }) {
+function PaintedSummary({
+  days,
+  cells,
+  preferred,
+  onCopy,
+}: {
+  days: PeriodDay[];
+  cells: Set<string>;
+  preferred: Set<string>;
+  onCopy?: (date: string) => void;
+}) {
   const slots = slotsFromCells(cells);
+  const liked = slotsFromCells(preferred);
   const hours = days.reduce((sum, d) => sum + (slots[d.date] ?? []).reduce((n, [from, to]) => n + hoursBetween(from, to), 0), 0);
   return (
     <section className={`${ui.card} flex flex-col gap-2`}>
@@ -451,7 +474,7 @@ function PaintedSummary({ days, cells, onCopy }: { days: PeriodDay[]; cells: Set
         {days.map((d) => {
           const ranges = slots[d.date];
           return (
-            <li key={d.date} className="flex items-center gap-1.5">
+            <li key={d.date} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span className="shrink-0">
                 {WEEKDAYS[d.weekday]}{" "}
                 <span className="font-mono">
@@ -474,6 +497,12 @@ function PaintedSummary({ days, cells, onCopy }: { days: PeriodDay[]; cells: Set
                   모든 날에 복사
                 </button>
               )}
+              {liked[d.date] && (
+                <span className="basis-full pl-1 text-xs text-muted">
+                  <span className="rounded bg-ink px-1 text-white">선호</span>{" "}
+                  <span className="font-mono">{liked[d.date].map(([from, to]) => `${from}~${to}`).join(", ")}</span>
+                </span>
+              )}
             </li>
           );
         })}
@@ -482,6 +511,22 @@ function PaintedSummary({ days, cells, onCopy }: { days: PeriodDay[]; cells: Set
         합계 <span className="font-mono">{hours}</span>시간
       </p>
     </section>
+  );
+}
+
+/** 칸 색 범례: 가능(강조색), 선호(먹색). ADR-028 */
+function Legend() {
+  return (
+    <p className="ml-auto flex shrink-0 items-center gap-3 text-xs text-body">
+      <span className="flex items-center gap-1">
+        <span aria-hidden="true" className="size-3 rounded-sm bg-accent" />
+        가능
+      </span>
+      <span className="flex items-center gap-1">
+        <span aria-hidden="true" className="size-3 rounded-sm bg-ink" />
+        선호
+      </span>
+    </p>
   );
 }
 

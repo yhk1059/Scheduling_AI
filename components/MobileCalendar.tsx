@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 
-import { applyDrag, cellKey, chipSpan, datesWithCells, SLOT_COUNT, slotLabel, spanPainted, toggleSpan } from "@/lib/availability";
+import { cellKey, chipSpan, datesWithCells, paintDrag, paintSpan, SLOT_COUNT, slotLabel, spanPainted, type Brush, type Paint } from "@/lib/availability";
 import type { PeriodDay } from "@/lib/period";
 import type { EmployeeAvailability, RosterShift } from "@/lib/supabase";
 
@@ -9,6 +9,33 @@ import { ui } from "./ui";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const SLOTS = Array.from({ length: SLOT_COUNT }, (_, index) => slotLabel(index));
+/** 붓 고르기 [가능] [선호](ADR-028). PC와 휴대폰이 같이 쓴다. */
+export function BrushPicker({ brush, onBrush, tall }: { brush: Brush; onBrush: (b: Brush) => void; tall?: boolean }) {
+  const options: { value: Brush; label: string }[] = [
+    { value: "available", label: "가능" },
+    { value: "preferred", label: "선호" },
+  ];
+  return (
+    <div role="radiogroup" aria-label="칠하기" className="inline-flex shrink-0 items-center gap-2">
+      <span className="text-sm font-medium text-body">칠하기</span>
+      <span className="inline-flex rounded-full border border-line-strong bg-white p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={brush === o.value}
+            onClick={() => onBrush(o.value)}
+            className={`${tall ? "h-10" : "h-8"} rounded-full px-4 text-sm font-medium text-body aria-checked:bg-ink aria-checked:text-white`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 const CHIP = "inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-white px-3 text-sm font-medium transition-colors duration-[120ms] disabled:cursor-not-allowed";
 
 export default function MobileCalendar({
@@ -16,8 +43,10 @@ export default function MobileCalendar({
   link,
   days,
   shifts,
-  cells,
-  onCells,
+  paint,
+  onPaint,
+  brush,
+  onBrush,
   locked,
   status,
   onSubmit,
@@ -28,8 +57,10 @@ export default function MobileCalendar({
   link: EmployeeAvailability;
   days: PeriodDay[];
   shifts: RosterShift[];
-  cells: Set<string>;
-  onCells: (next: Set<string>) => void;
+  paint: Paint;
+  onPaint: (next: Paint) => void;
+  brush: Brush;
+  onBrush: (next: Brush) => void;
   locked: boolean;
   status: "idle" | "saving" | "saved" | "error";
   onSubmit: () => void;
@@ -41,7 +72,9 @@ export default function MobileCalendar({
   const [start, setStart] = useState<number | null>(null);
   const day = days[selected];
   const { date } = day;
+  const { cells, preferred } = paint;
   const paintedDates = datesWithCells(cells);
+  const likedDates = datesWithCells(preferred);
   const editingDisabled = locked || status === "saving";
   const chips = [...shifts, { code: "", name: "종일", start: "06:00", end: "24:00" }];
 
@@ -55,7 +88,7 @@ export default function MobileCalendar({
       setStart(slot);
       return;
     }
-    onCells(applyDrag(cells, [date], start, slot));
+    onPaint(paintDrag(paint, brush, [date], start, slot));
     setStart(null);
   };
 
@@ -110,13 +143,22 @@ export default function MobileCalendar({
             >
               {WEEKDAYS[item.weekday]} <span className="font-mono">{item.month}/{item.dom}</span>
               {paintedDates.has(item.date) && (
-                <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent ring-1 ring-white" />
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-1.5 right-1.5 size-1.5 rounded-full ring-1 ring-white ${likedDates.has(item.date) ? "bg-ink" : "bg-accent"}`}
+                />
               )}
             </button>
           ))}
         </div>
 
         <div id={`${id}-day`} role="tabpanel" aria-labelledby={`${id}-date-${selected}`} className="flex flex-col gap-4">
+          {!locked && (
+            <div className="flex flex-col gap-1">
+              <BrushPicker brush={brush} onBrush={onBrush} tall />
+              <p className="text-xs font-medium text-muted">선호는 일하고 싶은 시간이에요. 가능한 시간 중에서 골라 주세요</p>
+            </div>
+          )}
           <section className="flex flex-col gap-2">
             <h2 className={ui.cardTitle}>빠르게 칠하기</h2>
             <div className="flex flex-wrap gap-2">
@@ -128,12 +170,12 @@ export default function MobileCalendar({
                     key={code}
                     type="button"
                     aria-label={code ? `${code} ${name} ${from}~${to}` : name}
-                    aria-pressed={spanPainted(cells, date, span)}
+                    aria-pressed={spanPainted(brush === "preferred" ? preferred : cells, date, span)}
                     disabled={editingDisabled}
                     className={`${CHIP} max-w-full text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft`}
                     onClick={() => {
                       setStart(null);
-                      onCells(toggleSpan(cells, date, span));
+                      onPaint(paintSpan(paint, brush, date, span));
                     }}
                   >
                     {code && <span className="shrink-0 rounded border border-line-strong px-1.5 font-mono text-xs">{code}</span>}
@@ -161,17 +203,18 @@ export default function MobileCalendar({
             <div className="rounded-lg border border-line bg-white">
               {SLOTS.map(([from, to], slot) => {
                 const painted = cells.has(cellKey(date, slot));
+                const liked = preferred.has(cellKey(date, slot));
                 return (
                   <button
                     key={slot}
                     type="button"
                     aria-pressed={painted}
-                    aria-label={`${day.month}월 ${day.dom}일 ${from}~${to}`}
+                    aria-label={`${day.month}월 ${day.dom}일 ${from}~${to}${liked ? " · 선호" : ""}`}
                     disabled={editingDisabled}
                     onClick={() => selectSlot(slot)}
                     className={`flex min-h-10 w-full scroll-mb-28 items-center px-3 text-left font-mono text-sm first:rounded-t-lg last:rounded-b-lg focus-visible:-outline-offset-2 ${
                       slot % 2 === 0 ? "border-t border-line first:border-t-0" : "border-t border-soft"
-                    } ${painted ? "bg-accent text-white" : "text-body"} ${
+                    } ${liked ? "bg-ink text-white" : painted ? "bg-accent text-white" : "text-body"} ${
                       !locked && start === slot ? "shadow-[inset_0_0_0_2px_var(--color-accent),inset_0_0_0_4px_white]" : ""
                     }`}
                   >

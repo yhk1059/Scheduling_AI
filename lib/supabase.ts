@@ -95,10 +95,12 @@ export interface AvailabilityLink {
   token: string;
   employee_id: string;
   slots: AvailabilitySlots;
+  /** 선호 시간(ADR-028). 가능 시간 안이다 */
+  preferred?: AvailabilitySlots;
   submitted_at: string | null;
 }
 
-const LINK_COLUMNS = "token, employee_id, slots, submitted_at";
+const LINK_COLUMNS = "token, employee_id, slots, preferred, submitted_at";
 
 /** 이 근무표의 링크 행들. */
 export async function loadAvailabilityLinks(periodStart: string): Promise<AvailabilityLink[]> {
@@ -258,6 +260,7 @@ export interface EmployeeAvailability {
   period_start: string;
   period_length: number;
   slots: AvailabilitySlots;
+  preferred: AvailabilitySlots;
   locked: boolean;
 }
 
@@ -271,8 +274,12 @@ export async function getAvailability(token: string): Promise<EmployeeAvailabili
 }
 
 /** 직원 제출. 잠겼거나 없는 링크는 throw하지 않고 그 상태를 돌려준다. */
-export async function submitAvailability(token: string, slots: AvailabilitySlots): Promise<"ok" | "locked" | "not_found"> {
-  const { error } = await supabase().rpc("submit_availability", { p_token: token, p_slots: slots });
+export async function submitAvailability(
+  token: string,
+  slots: AvailabilitySlots,
+  preferred: AvailabilitySlots,
+): Promise<"ok" | "locked" | "not_found"> {
+  const { error } = await supabase().rpc("submit_availability", { p_token: token, p_slots: slots, p_preferred: preferred });
   if (!error) return "ok";
   if (error.code === "P0001") return "locked";
   if (error.code === "P0002" || error.code === "22P02") return "not_found";

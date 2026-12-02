@@ -8,10 +8,17 @@ import {
   cellsFromSlots,
   chipSpan,
   copyDay,
+  copyPaintDay,
   coversShift,
   datesWithCells,
   isAvailabilityRule,
+  isPreferenceRule,
   mergeAvailabilityConflicts,
+  paintDrag,
+  paintSpan,
+  preferredFromLinks,
+  type Paint,
+  preferenceRules,
   sameAvailability,
   SLOT_COUNT,
   slotSpan,
@@ -391,5 +398,136 @@ describe("unsubmittedCause", () => {
   });
   it("제출자 판정은 활성 직원만 센다", () => {
     expect(unsubmittedCause(["cov-a"], ["e99"], ACTIVE)).toBe(true);
+  });
+});
+
+const paint = (cells: string[], preferred: string[] = []): Paint => ({ cells: new Set(cells), preferred: new Set(preferred) });
+const keys = (set: Set<string>) => [...set].sort();
+const D1 = "2026-11-02";
+const D2 = "2026-11-03";
+const k = (date: string, slot: number) => cellKey(date, slot);
+
+describe("paintDrag (ADR-028 붓)", () => {
+  it("가능 붓: 빈 칸에서 시작하면 가능으로 칠한다", () => {
+    const next = paintDrag(paint([]), "available", [D1], 0, 1);
+    expect(keys(next.cells)).toEqual([k(D1, 0), k(D1, 1)]);
+    expect(next.preferred.size).toBe(0);
+  });
+
+  it("가능 붓: 칠한 칸(선호 포함)에서 시작하면 선호까지 지운다", () => {
+    const next = paintDrag(paint([k(D1, 0), k(D1, 1)], [k(D1, 0), k(D1, 1)]), "available", [D1], 0, 1);
+    expect(next.cells.size).toBe(0);
+    expect(next.preferred.size).toBe(0);
+  });
+
+  it("선호 붓: 선호가 아닌 칸에서 시작하면 모두 선호로 칠하고 빈 칸도 가능이 된다", () => {
+    const next = paintDrag(paint([k(D1, 0)]), "preferred", [D1, D2], 0, 1);
+    const all = [k(D1, 0), k(D1, 1), k(D2, 0), k(D2, 1)].sort();
+    expect(keys(next.cells)).toEqual(all);
+    expect(keys(next.preferred)).toEqual(all);
+  });
+
+  it("선호 붓: 선호 칸에서 시작하면 모두 가능으로 되돌린다(지우지 않는다)", () => {
+    const next = paintDrag(paint([k(D1, 0), k(D1, 1), k(D1, 2)], [k(D1, 0), k(D1, 1)]), "preferred", [D1], 0, 2);
+    expect(keys(next.cells)).toEqual([k(D1, 0), k(D1, 1), k(D1, 2)]);
+    expect(next.preferred.size).toBe(0);
+  });
+
+  it("입력을 바꾸지 않는다", () => {
+    const base = paint([k(D1, 0)]);
+    paintDrag(base, "preferred", [D1], 0, 0);
+    expect(base.preferred.size).toBe(0);
+  });
+});
+
+describe("paintSpan (근무조 칩)", () => {
+  it("가능 붓: 다 칠했으면 선호까지 지우고, 아니면 가능으로 칠한다", () => {
+    const on = paintSpan(paint([]), "available", D1, [0, 2]);
+    expect(on.cells.size).toBe(3);
+    const off = paintSpan(paint([k(D1, 0), k(D1, 1), k(D1, 2)], [k(D1, 1)]), "available", D1, [0, 2]);
+    expect(off.cells.size).toBe(0);
+    expect(off.preferred.size).toBe(0);
+  });
+
+  it("선호 붓: 다 선호면 가능으로 되돌리고, 아니면 선호로 칠한다", () => {
+    const on = paintSpan(paint([k(D1, 0)]), "preferred", D1, [0, 1]);
+    expect(keys(on.preferred)).toEqual([k(D1, 0), k(D1, 1)]);
+    expect(keys(on.cells)).toEqual([k(D1, 0), k(D1, 1)]);
+    const back = paintSpan(on, "preferred", D1, [0, 1]);
+    expect(back.preferred.size).toBe(0);
+    expect(back.cells.size).toBe(2);
+  });
+});
+
+describe("copyPaintDay", () => {
+  it("가능과 선호를 함께 다른 날에 더한다", () => {
+    const next = copyPaintDay(paint([k(D1, 0), k(D1, 1)], [k(D1, 1)]), D1, [D2]);
+    expect(next.cells.has(k(D2, 0)) && next.cells.has(k(D2, 1))).toBe(true);
+    expect(keys(next.preferred)).toEqual([k(D1, 1), k(D2, 1)]);
+  });
+});
+
+describe("isPreferenceRule", () => {
+  it("pref- 접두사로 가른다", () => {
+    expect(isPreferenceRule("pref-e01-0")).toBe(true);
+    expect(isPreferenceRule("avail-e01-A")).toBe(false);
+  });
+});
+
+describe("preferenceRules (ADR-028)", () => {
+  const morning: [string, string][] = [["09:00", "15:00"]];
+  it("직원·근무조 집합이 같은 날끼리 묶어 '그 날 수 이상' 가능하면 규칙을 만든다", () => {
+    const pref: AvailabilitySlots = { "2026-11-02": morning, "2026-11-03": FULL, "2026-11-04": morning };
+    const rules = preferenceRules([LEE], CONFIG, PERIOD, { e01: pref }, [], "low");
+    expect(rules).toHaveLength(2);
+    expect(rules[0]).toMatchObject({
+      id: "pref-e01-0",
+      type: "rule",
+      scope: "period",
+      hardness: "soft",
+      priority: "low",
+      enabled: true,
+      source_text: "이영희 선호 시간",
+      body: {
+        kind: "require",
+        for_each: { per: "person", people: { ids: ["e01"] }, days: { days: [1, 3] } },
+        then: { left: { shifts: { in: ["A"] } }, op: "ge", right: 2 },
+      },
+    });
+    // 09~23시는 A, M, C와 더블 AC를 모두 덮는다
+    expect(rules[1]).toMatchObject({
+      id: "pref-e01-1",
+      body: { for_each: { days: { days: [2] } }, then: { left: { shifts: { in: ["A", "M", "C", "AC"] } }, op: "ge", right: 1 } },
+    });
+  });
+
+  it("근무조를 다 덮지 못하는 선호와 칸 고정한 날, 꺼진 코드는 뺀다", () => {
+    const config = { shifts: CONFIG.shifts.map((s) => (s.code === "M" ? { ...s, active: false } : s)) } as ShopConfig;
+    const pref: AvailabilitySlots = { "2026-11-02": [["10:00", "15:00"]], "2026-11-03": FULL, "2026-11-04": FULL };
+    const rules = preferenceRules([LEE], config, PERIOD, { e01: pref }, [{ employee_id: "e01", day: 3 }], "normal");
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({
+      priority: "normal",
+      body: { for_each: { days: { days: [2] } }, then: { left: { shifts: { in: ["A", "C", "AC"] } }, right: 1 } },
+    });
+  });
+
+  it("선호가 없으면 규칙도 없다", () => {
+    expect(preferenceRules([LEE, PARK], CONFIG, PERIOD, {}, [], "low")).toEqual([]);
+  });
+});
+
+describe("preferredFromLinks", () => {
+  it("직원 id별 선호 시간. 선호가 없거나 비었거나 가능 시간이 없는 행은 뺀다", () => {
+    const slots: AvailabilitySlots = { "2026-11-02": [["09:00", "15:00"]] };
+    const preferred: AvailabilitySlots = { "2026-11-02": [["09:00", "12:00"]] };
+    expect(
+      preferredFromLinks([
+        { employee_id: "e01", slots, preferred },
+        { employee_id: "e02", slots, preferred: {} },
+        { employee_id: "e03", slots },
+        { employee_id: "e04", slots: {}, preferred },
+      ]),
+    ).toEqual({ e01: preferred });
   });
 });

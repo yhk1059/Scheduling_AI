@@ -5,7 +5,15 @@
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
-import { availabilityRules, isAvailabilityRule, moveSlots, sameAvailability, type AvailabilitySlots } from "./availability";
+import {
+  availabilityRules,
+  isAvailabilityRule,
+  isPreferenceRule,
+  moveSlots,
+  preferenceRules,
+  sameAvailability,
+  type AvailabilitySlots,
+} from "./availability";
 import type { DayKind } from "./coverage-conflict";
 import { holidayDays } from "./holidays";
 import { droppedDays, withoutDays } from "./shortage";
@@ -92,6 +100,9 @@ export interface ShiftChangeCard {
   ruleIds: string[];
 }
 
+/** 직원 선호 반영의 중요도. "off"면 선호 규칙을 만들지 않는다(ADR-028). */
+export type StaffPreference = "off" | NonNullable<Rule["priority"]>;
+
 export interface Shop {
   name: string;
   unit: PeriodUnit;
@@ -111,6 +122,8 @@ export interface Shop {
   cardOrder?: string[];
   /** 규칙 카드 id → 예시 판정(translate 응답). 카드에 한 번만 두고 요청 본문에는 넣지 않는다 */
   examples?: Record<string, RuleExample[]>;
+  /** 직원 선호 반영 기본 카드(ADR-028): 중요도 또는 끔. 없으면 낮음 */
+  staffPreference?: StaffPreference;
 }
 
 export interface PeriodVersion {
@@ -153,6 +166,10 @@ export interface WorkPeriod extends PeriodRange {
   availability: Record<string, AvailabilitySlots>;
   /** result를 만든 요청에 쓴 가능 시간. 가능 시간 변경 판정에 쓴다. */
   availabilityUsed: Record<string, AvailabilitySlots> | null;
+  /** 직원 id → 선호 시간(가능 시간 안, ADR-028). 옛 저장본에는 없다 */
+  preferred?: Record<string, AvailabilitySlots>;
+  /** result를 만든 요청에 쓴 선호 시간 */
+  preferredUsed?: Record<string, AvailabilitySlots> | null;
 }
 
 /** 근무표 작성: ① 가능 시간 → ② 매장 조건 → ③ 근무표 */
@@ -205,6 +222,8 @@ export interface AppState extends Data {
   startShop: () => void;
   setShopName: (name: string) => void;
   setUnit: (unit: PeriodUnit) => void;
+  /** 직원 선호 반영 기본 카드의 중요도 또는 끄기(ADR-028) */
+  setStaffPreference: (level: StaffPreference) => void;
   /** 필요 인원 기본 규칙(날마다, 평일/주말·공휴일, 그 코드, min 이상·max 이하, 같으면 정확히, max null이면 이상). */
   setCoverage: (code: Code, dayKind: DayKind, min: number, max: number | null) => void;
   // 근무 형태
@@ -267,9 +286,15 @@ export interface AppState extends Data {
   setFixed: (periodId: string, employeeId: string, day: number, shift: Code) => void;
   clearFixed: (periodId: string, employeeId: string, day: number) => void;
   /** 링크 행에서 읽은 가능 시간을 넣는다. 달라졌으면 true. 전용 배너를 쓰므로 inputVersion은 올리지 않는다. */
-  setAvailability: (periodId: string, availability: Record<string, AvailabilitySlots>) => boolean;
+  setAvailability: (periodId: string, availability: Record<string, AvailabilitySlots>, preferred?: Record<string, AvailabilitySlots>) => boolean;
   /** 응답 버전이 현재와 같을 때만 부른다. resultVersion = 지금의 inputVersion. usedCarryOver·usedAvailability = 그 요청에 쓴 값(가능 시간 기본값은 지금 값). */
-  setResult: (periodId: string, result: ScheduleResult, usedCarryOver: CarryOverRow[], usedAvailability?: Record<string, AvailabilitySlots>) => void;
+  setResult: (
+    periodId: string,
+    result: ScheduleResult,
+    usedCarryOver: CarryOverRow[],
+    usedAvailability?: Record<string, AvailabilitySlots>,
+    usedPreferred?: Record<string, AvailabilitySlots>,
+  ) => void;
   /** 첫 확정은 버전 1개, 이미 확정된 기간은 바뀐 칸이 있을 때만 버전을 추가한다([다시 확정]). 확정 근무표 화면으로 간다. */
   confirm: (periodId: string) => void;
   /** [변경 취소]: 요청과 결과를 마지막 확정본으로 되돌린다. 되돌릴 수 없으면 아무것도 하지 않는다. */
@@ -718,13 +743,16 @@ export function toScheduleRequest(
     c.type === "fixed_assignment" && c.enabled !== false ? [c.params] : [],
   );
   const availability = availabilityRules(active, shop.config, period, period.availability, fixedCells);
+  const level = shop.staffPreference ?? "low";
+  const preference =
+    level === "off" ? [] : preferenceRules(active, shop.config, period, period.preferred ?? {}, fixedCells, level);
   const prev = previousConfirmedPeriod(periods, period);
   return {
     config: shop.config,
     employees: active.map(({ id, name, tags }) => ({ id, name, tags })) as ScheduleRequest["employees"],
     period: { start_date: period.start_date, length: period.length },
     holidays: period.holidays,
-    constraints: [...constraints, ...availability, ...locks],
+    constraints: [...constraints, ...availability, ...preference, ...locks],
     carry_over: prev ? carryOverFrom(prev, activeIds) : period.carryOver.filter((r) => ids.has(r.employee_id)),
     history: historyFor(periods, period, activeIds),
     ...(previous && { previous }),
@@ -737,7 +765,7 @@ export function scheduleInputs(shop: Shop, period: WorkPeriod, periods: WorkPeri
   const req = toScheduleRequest(shop, period, periods, period.start_date);
   const ids = new Set(req.employees.map((n) => n.id));
   const rules = (req.constraints ?? []).filter(
-    (c) => c.type !== "fixed_assignment" && !isAvailabilityRule(c.id) && c.enabled !== false,
+    (c) => c.type !== "fixed_assignment" && !isAvailabilityRule(c.id) && !isPreferenceRule(c.id) && c.enabled !== false,
   );
   const isHard = (c: ConstraintSpec) => isLeaveRule(c) || normalizeRule(c).hardness === "hard";
   return {
@@ -761,7 +789,11 @@ export function carryOverChanged(period: WorkPeriod, periods: WorkPeriod[]): boo
 
 /** 마지막 생성에 쓴 가능 시간과 지금 가능 시간이 다른지. */
 export function availabilityChanged(period: WorkPeriod): boolean {
-  return period.availabilityUsed !== null && !sameAvailability(period.availabilityUsed, period.availability);
+  return (
+    period.availabilityUsed !== null &&
+    (!sameAvailability(period.availabilityUsed, period.availability) ||
+      !sameAvailability(period.preferredUsed ?? {}, period.preferred ?? {}))
+  );
 }
 
 /** [변경 취소]를 보여 줄지: 마지막 확정본에 요청이 남아 있고, 배정이나 요청이 그 뒤로 바뀌었다. */
@@ -1164,6 +1196,7 @@ export function createAppStore(getStorage: () => Storage, now: () => Date = () =
           startShop: () => bump({ shop: emptyShop(), periods: [], view: { screen: "setup" } }),
           setShopName: (name) => editShop((w) => ({ ...w, name })),
           setUnit: (unit) => editShop((w) => ({ ...w, unit })),
+          setStaffPreference: (level) => editShop((w) => ({ ...w, staffPreference: level })),
           setCoverage: (code, dayKind, min, max) => {
             if (!(min >= 0) || (max !== null && !(max >= min))) return;
             editShop((w) => {
@@ -1402,6 +1435,8 @@ export function createAppStore(getStorage: () => Storage, now: () => Date = () =
               // 시작일이 바뀌면 링크를 새로 만들므로 받은 가능 시간도 없어진다
               availability: {},
               availabilityUsed: null,
+              preferred: {},
+              preferredUsed: null,
             }));
             return true;
           },
@@ -1545,17 +1580,28 @@ export function createAppStore(getStorage: () => Storage, now: () => Date = () =
           },
           clearFixed: (periodId, employeeId, day) =>
             editPeriod(periodId, (p) => ({ ...p, requests: p.requests.filter((c) => !isFixedCell(c, employeeId, day)) })),
-          setAvailability: (periodId, availability) => {
+          setAvailability: (periodId, availability, preferred = {}) => {
             const period = get().periods.find((p) => p.id === periodId);
-            if (!period || sameAvailability(period.availability, availability)) return false;
-            editPeriod(periodId, (p) => ({ ...p, availability }), false);
+            if (
+              !period ||
+              (sameAvailability(period.availability, availability) && sameAvailability(period.preferred ?? {}, preferred))
+            )
+              return false;
+            editPeriod(periodId, (p) => ({ ...p, availability, preferred }), false);
             return true;
           },
-          setResult: (periodId, result, usedCarryOver, usedAvailability) => {
+          setResult: (periodId, result, usedCarryOver, usedAvailability, usedPreferred) => {
             const v = get().inputVersion;
             editPeriod(
               periodId,
-              (p) => ({ ...p, result, resultVersion: v, carryOverUsed: usedCarryOver, availabilityUsed: usedAvailability ?? p.availability }),
+              (p) => ({
+                ...p,
+                result,
+                resultVersion: v,
+                carryOverUsed: usedCarryOver,
+                availabilityUsed: usedAvailability ?? p.availability,
+                preferredUsed: usedPreferred ?? p.preferred ?? {},
+              }),
               false,
             );
           },
