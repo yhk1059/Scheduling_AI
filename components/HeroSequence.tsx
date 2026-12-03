@@ -1,7 +1,7 @@
 "use client";
 
 // 랜딩 첫 화면의 시퀀스(말 한 줄 → 규칙 카드 → 근무표)와 랜딩 조각. 앱의 그리드 컴포넌트를 샘플 데이터로 정적 렌더한다(조작 불가).
-import { Fragment, type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { isWeekendDay } from "@/lib/period";
 import demo from "@/lib/samples/demo-schedule.json";
@@ -15,6 +15,31 @@ import { ui } from "./ui";
 import { Mark, QuoteGlyph } from "./Wordmark";
 
 const TYPED = "마감 다음 날 오픈은 안 되게";
+
+/** 안쪽 장면이 화면에 절반 이상 들어오면 problem-play를 붙여 애니메이션을 한 번 재생한다(랜딩 문제 장면). */
+export function PlayOnView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [play, setPlay] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setPlay(true);
+        io.disconnect();
+      },
+      { threshold: 0.5 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={play ? "problem-play" : undefined}>
+      {children}
+    </div>
+  );
+}
 // 샘플 매장(lib/samples) 데이터: 근무표 첫 주(2026년 11월 2~8일, 월~일)의 5명.
 const EMPLOYEES: Employee[] = shop.employees.filter((n) => ["e01", "e05", "e06", "e07", "e08"].includes(n.id));
 const ROWS: Record<string, Code[]> = Object.fromEntries(
@@ -55,7 +80,7 @@ export function ReplyCard({
   className?: string;
 }) {
   return (
-    <article className={`flex flex-col gap-2.5 rounded-lg border border-line bg-white px-4 py-3.5 ${className}`}>
+    <article className={`flex flex-col gap-2.5 rounded-3xl border border-line bg-white px-4 py-3.5 ${className}`}>
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
         <span className={`${ui.badge} ${hardness === "hard" ? "bg-ink text-white" : "border border-line-strong bg-white text-body"}`}>

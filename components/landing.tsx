@@ -13,7 +13,7 @@ export const REPO_URL = "https://github.com/yhk1059/Scheduling_AI";
 
 export const container = "mx-auto w-full max-w-[1200px] px-5 lg:px-14";
 export const section = "border-t border-line py-16 lg:py-28";
-const sectionTitle = "text-[32px] leading-[1.15] lg:text-[52px] font-bold tracking-[-0.04em] text-ink";
+const sectionTitle = "text-[32px] leading-[1.15] lg:text-[40px] font-bold tracking-[-0.04em] text-ink";
 const lead = "max-w-[640px] text-base leading-relaxed text-body";
 export const body = "text-sm leading-relaxed text-body";
 

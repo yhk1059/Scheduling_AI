@@ -3,19 +3,19 @@ import { Fragment } from "react";
 import Link from "next/link";
 
 import DemoVideoButton from "@/components/DemoVideo";
-import { ChangeFragment, HeroShowcase } from "@/components/HeroSequence";
+import { ChangeFragment, HeroShowcase, PlayOnView } from "@/components/HeroSequence";
 import { LandingFooter, SectionHead, body, container, section } from "@/components/landing";
 import { ui } from "@/components/ui";
 import { Mark } from "@/components/Wordmark";
 import { PRODUCT_NAME } from "@/lib/product";
 
-// 문제 장면: 손으로 짠 엑셀 근무표. 토요일 칸을 고치면(주황 1) 다음 날 칸이 깨진다(빨강 2). 색은 앱 근무표와 같다.
+// 문제 장면: 손으로 짠 엑셀 근무표. 토요일 칸을 고치면(주황 1) 다음 날 칸이 깨진다(빨강 2). 색은 앱 근무표와 같다(휴무는 앱처럼 바탕색, 글자만 남긴다).
 type Shift = "오픈" | "미들" | "마감" | "휴";
 const SHIFT_CLASS: Record<Shift, string> = {
-  오픈: "bg-info-soft text-info",
-  미들: "bg-ok-soft text-ok",
+  오픈: "bg-shift-0 text-shift-0-ink",
+  미들: "bg-shift-2 text-shift-2-ink",
   마감: "bg-shift-4 text-shift-4-ink",
-  휴: "bg-warn-soft text-warn",
+  휴: "bg-page text-muted",
 };
 const SHEET_DAYS = ["2 월", "3 화", "4 수", "5 목", "6 금", "7 토", "8 일"];
 const SHEET_ROWS: { name: string; cells: Shift[] }[] = [
@@ -170,7 +170,7 @@ function SummaryFragment() {
   const item = "flex flex-col gap-1 border-line px-5 py-3.5 max-lg:border-b max-lg:last:border-b-0 lg:border-r lg:last:border-r-0";
   const label = "text-xs font-medium text-muted";
   return (
-    <div className="flex flex-col rounded-lg border border-line bg-white lg:flex-row lg:items-stretch">
+    <div className="flex flex-col rounded-3xl border border-line bg-white lg:flex-row lg:items-stretch">
       <div className={item}>
         <span className={label}>결과</span>
         <span className="flex h-7 items-center">
@@ -249,7 +249,9 @@ export default function Home() {
             </SectionHead>
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-12">
               <div className="flex flex-col gap-4">
-                <HandSheet />
+                <PlayOnView>
+                  <HandSheet />
+                </PlayOnView>
                 <p className="text-[15px] leading-[1.7] text-body">
                   <Num n={1} className="mr-1.5 align-[-5px]" />
                   토요일 마감이 모자라 박민수를 넣었더니
@@ -302,7 +304,7 @@ export default function Home() {
         <section className="landing-cta mx-4 my-6 rounded-[32px] bg-ink py-16 lg:mx-auto lg:max-w-[1200px] lg:rounded-[40px] lg:py-28">
           <div className={`${container} flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between lg:gap-10`}>
             <div className="flex flex-col gap-3">
-              <h2 className="text-[36px] leading-[1.15] font-bold tracking-[-0.04em] text-white lg:text-[56px]">
+              <h2 className="text-[32px] leading-[1.15] font-bold tracking-[-0.04em] text-white lg:text-[40px]">
                 이번 주 근무표,
                 <br />지금 만들어 보세요
               </h2>
