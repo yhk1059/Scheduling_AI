@@ -107,15 +107,15 @@ function ChatPanel() {
     <div className="flex flex-col gap-5 rounded-xl bg-soft p-5 lg:p-6">
       {CHAT.map((m) => (
         <div key={m.time} className="flex flex-col gap-2">
-          <span className="flex items-center gap-2 font-mono text-[11px] text-muted">
-            <span aria-hidden="true" className={`inline-flex size-6 items-center justify-center rounded-full font-sans text-[11px] font-semibold ${m.who === "매니저" ? "bg-accent text-white" : "bg-changed text-changed-ink"}`}>
+          <span className="flex items-center gap-2 text-xs text-muted">
+            <span aria-hidden="true" className={`inline-flex size-6 items-center justify-center rounded-full text-[11px] font-semibold ${m.who === "매니저" ? "bg-accent text-white" : "bg-ink text-white"}`}>
               {m.who[0]}
             </span>
-            {m.who} · {m.time}
+            {m.who} · {m.time.split(" ")[0]} <span className="font-mono">{m.time.split(" ")[1]}</span>
           </span>
           <p className="self-start rounded-xl rounded-tl-[3px] border border-line bg-white px-3.5 py-2.5 text-[15px] leading-[1.55] text-ink">{m.text}</p>
           <div className="flex flex-col gap-1.5 rounded-lg bg-accent-soft px-3 py-2.5">
-            <span className="font-mono text-[11px] text-accent">{PRODUCT_NAME}에서는</span>
+            <span className="text-xs font-semibold text-accent">{PRODUCT_NAME}에서는</span>
             <span className="text-sm leading-[22px] text-ink">{m.answer}</span>
           </div>
         </div>
@@ -231,7 +231,7 @@ export default function Home() {
             <h1>
               Scheduling <span className="text-accent">AI</span>
             </h1>
-            <p className="mx-auto max-w-[640px] text-[15px] leading-relaxed text-balance text-body">직원 가능 시간과 매장 규칙을 지키는 근무표를 한 번에 만들어요.</p>
+            <p className="mx-auto max-w-[640px] text-base leading-relaxed text-balance text-body">직원 가능 시간과 매장 규칙을 지키는 근무표를 한 번에 만들어요.</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <Link href="/app" className={ui.primaryXl}>내 매장으로 시작하기</Link>
               <Link href="/demo" className={ui.secondaryXl}>로그인 없이 체험하기</Link>
@@ -252,7 +252,7 @@ export default function Home() {
                 <PlayOnView>
                   <HandSheet />
                 </PlayOnView>
-                <p className="text-[15px] leading-[1.7] text-body">
+                <p className="text-base leading-[1.7] text-body">
                   <Num n={1} className="mr-1.5 align-[-5px]" />
                   토요일 마감이 모자라 박민수를 넣었더니
                   <Num n={2} className="mr-1.5 ml-2 align-[-5px]" />
@@ -313,15 +313,15 @@ export default function Home() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Link
                 href="/app"
-                className="inline-flex h-12 items-center rounded-full border border-white bg-white px-[22px] text-[15px] font-semibold text-ink transition-colors duration-[120ms] hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="inline-flex h-[52px] items-center rounded-full border border-white bg-white px-[26px] text-[15px] font-semibold text-ink transition-colors duration-[120ms] hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 내 매장으로 시작하기
               </Link>
               <Link
                 href="/demo"
-                className="inline-flex h-12 items-center rounded-full border border-white px-[22px] text-[15px] font-medium text-white transition-colors duration-[120ms] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="inline-flex h-[52px] items-center rounded-full border border-white px-[26px] text-[15px] font-semibold text-white transition-colors duration-[120ms] hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                체험하기
+                로그인 없이 체험하기
               </Link>
             </div>
           </div>

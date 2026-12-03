@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ReplyCard, ScheduleFragment } from "@/components/HeroSequence";
-import { LandingFooter, REPO_URL, SectionHead, body, container, section } from "@/components/landing";
+import { Eyebrow, LandingFooter, REPO_URL, SectionHead, body, container, section } from "@/components/landing";
 import { ui } from "@/components/ui";
 import Wordmark from "@/components/Wordmark";
 
@@ -248,7 +248,7 @@ export default function HowPage() {
 
         <section className={section}>
           <div className={`${container} flex flex-col gap-6`}>
-            <p className={ui.eyebrow}>06 · 기술 스택</p>
+            <Eyebrow>06 · 기술 스택</Eyebrow>
             <div className="flex flex-wrap items-center gap-2">
               {STACK.map((t) => (
                 <span key={t} className={ui.chip}>

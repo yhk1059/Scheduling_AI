@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import Link from "next/link";
 
-import { ui } from "@/components/ui";
 import { Mark } from "@/components/Wordmark";
 import { PRODUCT_NAME } from "@/lib/product";
 
@@ -17,10 +16,26 @@ const sectionTitle = "text-[32px] leading-[1.15] lg:text-[40px] font-bold tracki
 const lead = "max-w-[640px] text-base leading-relaxed text-body";
 export const body = "text-sm leading-relaxed text-body";
 
+/** 랜딩 아이브로우. "01 · 사용 방법"이면 번호만 mono로 두고 한글은 본문 글꼴로 쓴다(고정폭 한글은 자간이 벌어진다). */
+export function Eyebrow({ children }: { children: string }) {
+  const [num, ...rest] = children.split(" · ");
+  return (
+    <p className="text-xs font-semibold tracking-[0.02em] text-accent">
+      {rest.length > 0 ? (
+        <>
+          <span className="font-mono">{num}</span> · {rest.join(" · ")}
+        </>
+      ) : (
+        children
+      )}
+    </p>
+  );
+}
+
 export function SectionHead({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className={ui.eyebrow}>{eyebrow}</p>
+      <Eyebrow>{eyebrow}</Eyebrow>
       <h2 className={sectionTitle}>{title}</h2>
       <p className={lead}>{children}</p>
     </div>
