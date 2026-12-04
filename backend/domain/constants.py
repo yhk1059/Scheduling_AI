@@ -54,6 +54,7 @@ DEFAULT_MODEL = "claude-sonnet-5-5"
 # env LLM_PROVIDER=upstage일 때 쓰는 Upstage Solar (OpenAI 호환 API)
 UPSTAGE_BASE_URL = "https://api.upstage.ai/v1"
 DEFAULT_UPSTAGE_MODEL = "solar-pro-4"
+DEFAULT_OPENAI_MODEL = "gpt-6.1-terra"
 
 # 솔버 시간 예산 (초)
 SOLVE_TIME_LIMIT_S = 10

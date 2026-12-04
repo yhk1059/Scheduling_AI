@@ -357,8 +357,9 @@
 
 ### ADR-029: LLM 공급자를 env로 고른다(Anthropic 기본, Upstage Solar)
 **결정**
-- **선택**: env `LLM_PROVIDER`가 `anthropic`(기본)이면 `AnthropicClient`, `upstage`면 `UpstageClient`를 쓴다. 다른 값이나 고른 공급자의 키가 없으면 500 `CONFIG_ERROR`다. `/api/py/*`와 eval(`eval/run.py`)이 같은 `create_llm_client()`를 쓴다.
+- **선택**: env `LLM_PROVIDER`가 `anthropic`(기본)이면 `AnthropicClient`, `upstage`면 `UpstageClient`, `openai`면 `OpenAIClient`를 쓴다. 다른 값이나 고른 공급자의 키가 없으면 500 `CONFIG_ERROR`다. `/api/py/*`와 eval(`eval/run.py`)이 같은 `create_llm_client()`를 쓴다.
 - **Upstage**: OpenAI 호환 Chat Completions(`https://api.upstage.ai/v1`)를 `openai` SDK로 부른다. env는 `UPSTAGE_API_KEY`, `UPSTAGE_MODEL`(기본 `solar-pro-4`)이다. 같은 tool 정의를 `function` tool로 바꿔 넘기고, 그 tool을 반드시 부르게 하며(`tool_choice`), 병렬 호출을 끈다. `max_tokens`와 effort(`reasoning_effort`)는 Anthropic과 같은 상수를 쓴다.
+- **OpenAI**: 모델 비교용이다. env는 `OPENAI_API_KEY`, `OPENAI_MODEL`(기본 `gpt-6.1-terra`)이다. 추론과 function tool을 함께 쓰려면 Chat Completions가 아니라 Responses API를 써야 해서 `responses.create`로 부른다. 같은 tool을 반드시 부르게 하고(`tool_choice`), 병렬 호출을 끄며, `strict`는 끈다(지금 스키마는 모든 칸이 required가 아니다). 출력 상한(`max_output_tokens`)과 effort는 같은 상수를 쓴다.
 - **같은 모양**: 두 클라이언트 모두 `ToolCallResult`를 돌려준다. Upstage의 `finish_reason == "length"`는 `max_tokens`로 바꾸고, 인자 JSON 문자열을 풀지 못하면 tool 입력 없음으로 본다. 그 뒤 Pydantic 검증·재시도·사람 확인은 공급자와 상관없이 같다.
 - **쓰지 않는 모델**: `-contributor` 모델은 요청과 응답을 학습에 쓰므로 `UPSTAGE_MODEL`에 넣지 않는다.
 

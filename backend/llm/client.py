@@ -10,6 +10,7 @@ import openai
 
 from backend.domain.constants import (
     DEFAULT_MODEL,
+    DEFAULT_OPENAI_MODEL,
     DEFAULT_UPSTAGE_MODEL,
     LLM_EFFORT,
     LLM_MAX_TOKENS,
@@ -138,11 +139,72 @@ class UpstageClient:
         )
 
 
-def create_llm_client() -> AnthropicClient | UpstageClient:
-    """env LLM_PROVIDER(anthropic 기본, upstage)로 클라이언트를 고른다."""
+class OpenAIClient:
+    """OpenAI GPT. 추론과 function tool을 함께 쓰려면 Responses API를 써야 한다."""
+
+    def __init__(self, model: str | None = None):
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if not api_key:
+            raise LLMConfigError("OPENAI_API_KEY가 설정되지 않았습니다")
+        self.model = model or os.environ.get("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL
+        self._client = openai.OpenAI(api_key=api_key, timeout=LLM_TIMEOUT_S)
+
+    def call_tool(self, *, system: str, messages: list[dict], tool: dict) -> ToolCallResult:
+        name = tool["name"]
+        try:
+            response = self._client.responses.create(
+                model=self.model,
+                instructions=system,
+                input=messages,
+                max_output_tokens=LLM_MAX_TOKENS,
+                reasoning={"effort": LLM_EFFORT},
+                tools=[
+                    {
+                        "type": "function",
+                        "name": name,
+                        "description": tool["description"],
+                        "parameters": tool["input_schema"],
+                        "strict": False,  # strict 모드는 모든 칸을 required로 요구해 지금 스키마와 맞지 않는다
+                    }
+                ],
+                tool_choice={"type": "function", "name": name},
+                parallel_tool_calls=False,
+                timeout=LLM_TIMEOUT_S,
+            )
+        except (openai.AuthenticationError, openai.PermissionDeniedError) as e:
+            raise LLMConfigError(f"OpenAI 인증 실패(HTTP {e.status_code})") from e
+        except openai.APIConnectionError as e:  # APITimeoutError 포함
+            raise LLMUnavailableError(f"OpenAI 연결 실패: {type(e).__name__}") from e
+        except openai.APIStatusError as e:
+            if e.status_code == 429 or e.status_code >= 500:
+                raise LLMUnavailableError(f"OpenAI 사용 불가(HTTP {e.status_code})") from e
+            raise
+
+        arguments = next(
+            (item.arguments for item in response.output if item.type == "function_call" and item.name == name),
+            None,
+        )
+        try:
+            tool_input = json.loads(arguments) if arguments is not None else None
+        except json.JSONDecodeError:
+            tool_input = None
+        incomplete = response.incomplete_details
+        usage = response.usage
+        return ToolCallResult(
+            tool_input=tool_input if isinstance(tool_input, dict) else None,
+            stop_reason="max_tokens" if incomplete and incomplete.reason == "max_output_tokens" else response.status,
+            input_tokens=usage.input_tokens if usage else 0,
+            output_tokens=usage.output_tokens if usage else 0,
+        )
+
+
+def create_llm_client() -> AnthropicClient | UpstageClient | OpenAIClient:
+    """env LLM_PROVIDER(anthropic 기본, upstage, openai)로 클라이언트를 고른다."""
     provider = os.environ.get("LLM_PROVIDER") or "anthropic"
     if provider == "anthropic":
         return AnthropicClient()
     if provider == "upstage":
         return UpstageClient()
+    if provider == "openai":
+        return OpenAIClient()
     raise LLMConfigError(f"알 수 없는 LLM_PROVIDER: {provider}")
