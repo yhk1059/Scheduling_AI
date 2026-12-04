@@ -386,8 +386,10 @@ def validate_dataset(cases: list[dict], shop: dict | None = None) -> list[str]:
 
 def reference_texts() -> list[str]:
     """프롬프트를 고칠 때 본 문장: 프롬프트 예시와 dev 케이스."""
+    from backend.llm.prompts import TYPED_EXAMPLE_TEXTS
+
     examples = [text for text, _ in (*TRANSLATE_EXAMPLES, *TIME_WINDOW_EXAMPLES)]
-    return examples + [c["text"] for c in load_dataset(DATASET)]
+    return examples + TYPED_EXAMPLE_TEXTS + [c["text"] for c in load_dataset(DATASET)]
 
 
 def core_errors(cases: list[dict]) -> list[str]:

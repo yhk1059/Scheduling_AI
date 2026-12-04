@@ -78,8 +78,8 @@ BETWEEN_TYPES = [
                 "type": "pair", "source_text": "e01과 e02는 오픈을 같이",
                 "a": "e01", "b": "e02", "mode": "together", "shifts": {"in": ["A"]},
             }),
-            ("e01이랑 e02는 웬만하면 출근일이 안 겹치게", {
-                "type": "pair", "source_text": "e01이랑 e02는 웬만하면 출근일이 안 겹치게",
+            ("가능하면 하루에 e01과 e02 중 최대 한 명만 출근하도록 배정해 주세요", {
+                "type": "pair", "source_text": "가능하면 하루에 e01과 e02 중 최대 한 명만 출근하도록 배정해 주세요",
                 "a": "e01", "b": "e02", "mode": "apart", "hardness": "soft",
             }),
         ],
