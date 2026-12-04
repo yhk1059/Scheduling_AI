@@ -1,12 +1,21 @@
 """LLM 클라이언트. tool 호출을 요청하고(강제 tool_choice는 모델이 거절해 auto + 프롬프트 지시) SDK 예외를 도메인 예외로 바꾼다. 키 값은 로그·예외에 넣지 않는다."""
 
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import anthropic
+import openai
 
-from backend.domain.constants import DEFAULT_MODEL, LLM_EFFORT, LLM_MAX_TOKENS, LLM_TIMEOUT_S
+from backend.domain.constants import (
+    DEFAULT_MODEL,
+    DEFAULT_UPSTAGE_MODEL,
+    LLM_EFFORT,
+    LLM_MAX_TOKENS,
+    LLM_TIMEOUT_S,
+    UPSTAGE_BASE_URL,
+)
 
 
 class LLMConfigError(Exception):
@@ -72,3 +81,68 @@ class AnthropicClient:
             input_tokens=message.usage.input_tokens,
             output_tokens=message.usage.output_tokens,
         )
+
+
+class UpstageClient:
+    """Upstage Solar. OpenAI 호환 Chat Completions로 같은 tool을 부르고 결과를 Anthropic 쪽과 같은 모양으로 돌려준다."""
+
+    def __init__(self, model: str | None = None):
+        api_key = os.environ.get("UPSTAGE_API_KEY")
+        if not api_key:
+            raise LLMConfigError("UPSTAGE_API_KEY가 설정되지 않았습니다")
+        self.model = model or os.environ.get("UPSTAGE_MODEL") or DEFAULT_UPSTAGE_MODEL
+        self._client = openai.OpenAI(api_key=api_key, base_url=UPSTAGE_BASE_URL, timeout=LLM_TIMEOUT_S)
+
+    def call_tool(self, *, system: str, messages: list[dict], tool: dict) -> ToolCallResult:
+        name = tool["name"]
+        try:
+            completion = self._client.chat.completions.create(
+                model=self.model,
+                max_tokens=LLM_MAX_TOKENS,
+                reasoning_effort=LLM_EFFORT,
+                messages=[{"role": "system", "content": system}, *messages],
+                tools=[
+                    {
+                        "type": "function",
+                        "function": {"name": name, "description": tool["description"], "parameters": tool["input_schema"]},
+                    }
+                ],
+                tool_choice={"type": "function", "function": {"name": name}},
+                parallel_tool_calls=False,
+                timeout=LLM_TIMEOUT_S,
+            )
+        except (openai.AuthenticationError, openai.PermissionDeniedError) as e:
+            raise LLMConfigError(f"Upstage 인증 실패(HTTP {e.status_code})") from e
+        except openai.APIConnectionError as e:  # APITimeoutError 포함
+            raise LLMUnavailableError(f"Upstage 연결 실패: {type(e).__name__}") from e
+        except openai.APIStatusError as e:
+            if e.status_code == 429 or e.status_code >= 500:
+                raise LLMUnavailableError(f"Upstage 사용 불가(HTTP {e.status_code})") from e
+            raise
+
+        choice = completion.choices[0]
+        arguments = next(
+            (c.function.arguments for c in choice.message.tool_calls or [] if c.type == "function" and c.function.name == name),
+            None,
+        )
+        try:
+            tool_input = json.loads(arguments) if arguments is not None else None
+        except json.JSONDecodeError:
+            tool_input = None
+        usage = completion.usage
+        return ToolCallResult(
+            tool_input=tool_input if isinstance(tool_input, dict) else None,
+            stop_reason="max_tokens" if choice.finish_reason == "length" else choice.finish_reason,
+            input_tokens=usage.prompt_tokens if usage else 0,
+            output_tokens=usage.completion_tokens if usage else 0,
+        )
+
+
+def create_llm_client() -> AnthropicClient | UpstageClient:
+    """env LLM_PROVIDER(anthropic 기본, upstage)로 클라이언트를 고른다."""
+    provider = os.environ.get("LLM_PROVIDER") or "anthropic"
+    if provider == "anthropic":
+        return AnthropicClient()
+    if provider == "upstage":
+        return UpstageClient()
+    raise LLMConfigError(f"알 수 없는 LLM_PROVIDER: {provider}")

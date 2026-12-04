@@ -17,7 +17,7 @@ PRD의 데모 저니(최종 수용 기준)를 브라우저에서 확인하는 �
   - `e2e/test-helpers.ts`: 공통 도우미(테스트 계정 로그인, 저장 상태 준비, 토큰 DB 함수로 가능 시간 제출, 근무표 읽기, 반드시 규칙 검사(따로 구현한 검사 + 식 규칙 평가), 개발 용어 검사)
 - 서버: `npm run dev` (Next :3000 + FastAPI :8000). 기준 URL은 `http://localhost:3000`
 - `.env.local`에 다음이 있어야 한다.
-  - `ANTHROPIC_API_KEY`: 규칙·요청 만들기, 근무표 없음 설명, 운영 중 변경이 실제 API를 부른다(LLM을 mock하지 않는다, ADR-013).
+  - `ANTHROPIC_API_KEY`(`LLM_PROVIDER=upstage`면 `UPSTAGE_API_KEY`): 규칙·요청 만들기, 근무표 없음 설명, 운영 중 변경이 실제 API를 부른다(LLM을 mock하지 않는다, ADR-013).
   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: **테스트 Supabase 프로젝트**의 값. 운영 프로젝트를 가리키면 안 된다.
   - `E2E_TEST_EMAIL`, `E2E_TEST_PASSWORD`: 테스트 전용 계정. 값은 문서와 저장소에 적지 않는다.
 - `NEXT_PUBLIC_E2E_LOGIN=1`은 `.env.local`에 두지 않는다. Playwright가 띄우는 Next 서버에만 켠다(`playwright.config.ts`). 이 값이 없으면 테스트 로그인 경로가 없다(ADR-020). 이미 떠 있는 개발 서버는 재사용되므로 이 값 없이 띄운 서버를 끄고 실행한다.

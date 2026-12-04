@@ -167,6 +167,6 @@ POST /api/py/explain
   - Vercel 프로젝트 1개다. `/api/py/*`는 `api/index.py`로 리라이트된다.
   - `.vercelignore`로 docs, scripts, eval, tests, e2e를 제외한다.
 - env
-  - 서버: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`(기본값 `claude-sonnet-5-5`)
+  - 서버: `LLM_PROVIDER`(`anthropic` 기본, `upstage`, ADR-029), `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`(기본값 `claude-sonnet-5-5`), `UPSTAGE_API_KEY`, `UPSTAGE_MODEL`(기본값 `solar-pro-4`)
   - 클라이언트: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. anon 키는 공개되어도 되고, 접근은 RLS로 막는다.
 - Google OAuth: Supabase 대시보드의 Auth Providers에서 켠다. 리디렉트 URL에 로컬(`http://localhost:3000/app`)과 배포 도메인을 등록한다.

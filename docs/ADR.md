@@ -354,3 +354,19 @@
 - 선호끼리 부딪히면 희망 반영 수의 합만 키운다. 사람 사이 반영률을 고르게 맞추지 않아 같은 직원이 계속 밀릴 수 있다. 실사용을 보고 정한다.
 - 직원 화면에 붓 고르기가 하나 늘어난다.
 - DB 함수 시그니처가 바뀌어 마이그레이션이 필요하다. 선호를 넣기 전에 제출한 행은 선호가 비어 있다.
+
+### ADR-029: LLM 공급자를 env로 고른다(Anthropic 기본, Upstage Solar)
+**결정**
+- **선택**: env `LLM_PROVIDER`가 `anthropic`(기본)이면 `AnthropicClient`, `upstage`면 `UpstageClient`를 쓴다. 다른 값이나 고른 공급자의 키가 없으면 500 `CONFIG_ERROR`다. `/api/py/*`와 eval(`eval/run.py`)이 같은 `create_llm_client()`를 쓴다.
+- **Upstage**: OpenAI 호환 Chat Completions(`https://api.upstage.ai/v1`)를 `openai` SDK로 부른다. env는 `UPSTAGE_API_KEY`, `UPSTAGE_MODEL`(기본 `solar-pro-4`)이다. 같은 tool 정의를 `function` tool로 바꿔 넘기고, 그 tool을 반드시 부르게 하며(`tool_choice`), 병렬 호출을 끈다. `max_tokens`와 effort(`reasoning_effort`)는 Anthropic과 같은 상수를 쓴다.
+- **같은 모양**: 두 클라이언트 모두 `ToolCallResult`를 돌려준다. Upstage의 `finish_reason == "length"`는 `max_tokens`로 바꾸고, 인자 JSON 문자열을 풀지 못하면 tool 입력 없음으로 본다. 그 뒤 Pydantic 검증·재시도·사람 확인은 공급자와 상관없이 같다.
+- **쓰지 않는 모델**: `-contributor` 모델은 요청과 응답을 학습에 쓰므로 `UPSTAGE_MODEL`에 넣지 않는다.
+
+**이유**
+- translator와 explainer는 이미 `LLMClient` Protocol에만 기대므로 클라이언트 하나만 더하면 된다. Claude를 지우지 않아 품질이 모자라면 env만 되돌린다.
+- Upstage는 OpenAI 호환이라 검증된 SDK를 쓰는 편이 HTTP를 직접 짜는 것보다 예외 구분(인증·연결·한도)이 확실하다. Python 의존성이 하나 늘어난다(ADR-007의 예외).
+
+**트레이드오프**
+- 번역기 tool 스키마에는 `oneOf`(판별 유니온)와 중첩 `anyOf`가 있다. Upstage 문서는 structured outputs에서 이를 지원하지 않거나 불안정하다고 적고, tool에 대해서는 말하지 않는다. 틀린 출력은 검증·재시도에서 걸러지지만 실패율이 오를 수 있다. eval로 비교한 뒤 기본값을 정한다.
+- 추론 토큰이 출력 한도를 함께 쓴다. 한도에 걸리면 지금처럼 "더 짧게 다시 제출" 재시도로 가고, 재시도마다 비용과 시간이 든다.
+- `openai` 패키지가 Python 번들에 약 15MB를 더한다(ADR-007 측정 218MB → 약 233MB, 한도 약 250MB).

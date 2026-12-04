@@ -835,6 +835,7 @@ def test_500_config_error_from_client(llm):
 
 
 def test_500_config_error_missing_key(monkeypatch, authenticated):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert_error(client.post("/api/py/explain", json=explain_body()), 500, "CONFIG_ERROR")
 

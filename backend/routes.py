@@ -55,12 +55,12 @@ from backend.domain.models import (
 )
 from backend.env import load_local_env
 from backend.llm.client import (
-    AnthropicClient,
     LLMClient,
     LLMConfigError,
     LLMInvalidOutputError,
     LLMUnavailableError,
     ToolCallResult,
+    create_llm_client,
 )
 from backend.llm.explainer import explain, fallback_explanation
 from backend.llm.translator import translate
@@ -105,7 +105,7 @@ class _MeteredClient:
 
 
 def get_llm_client() -> LLMClient:
-    return AnthropicClient()
+    return create_llm_client()
 
 
 def get_token_verifier() -> Callable[[str], str]:
