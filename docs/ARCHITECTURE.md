@@ -35,7 +35,7 @@ backend/              # FastAPI 앱 (무상태)
 ├── gen_types.py      # JSON Schema → lib/types.gen.ts
 ├── gen_demo.py       # 샘플 매장 → lib/samples/demo-schedule.json (랜딩 히어로)
 └── tests/
-eval/                 # dataset.jsonl, run.py, results.md
+eval/                 # run.py. dev(조정용): dataset.jsonl + 샘플 매장 → results.md, test(평가용 핵심 27문장): test.jsonl + test-shop.json → results-test.md (ADR-030)
 e2e/                  # Playwright 데모 저니 (수동 실행, 실제 API, 테스트 전용 계정, ADR-013, ADR-020)
 supabase/migrations/  # shops 테이블 + RLS, availability_links·availability_shares 테이블 + 토큰 DB 함수(가능 시간, 확정 근무표) (ADR-014, ADR-020, ADR-021, ADR-023)
 scripts/              # harness 전용 + seed.ts(수동 테스트 시드), dining-data.ts(한강 다이닝 시나리오 데이터), record-dining.ts(데모 영상 녹화, dining-data.ts를 씀), gen-demo-shop.ts(체험 문서 생성, 테스트 계정 토큰으로 실제 백엔드에 번역·풀이·설명 요청), record-demo.ts(이전 데모 영상) — 앱 코드를 두지 않음

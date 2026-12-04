@@ -1,0 +1,25 @@
+{
+  "name": "평가 매장",
+  "config": {
+    "shifts": [
+      {"code": "E", "name": "얼리", "hours": 6, "parts": [], "start": "07:00", "end": "13:00", "active": true},
+      {"code": "D", "name": "데이", "hours": 6, "parts": [], "start": "11:00", "end": "17:00", "active": true},
+      {"code": "N", "name": "나이트", "hours": 6, "parts": [], "start": "16:00", "end": "22:00", "active": true},
+      {"code": "O", "name": "휴무", "hours": 0, "parts": [], "start": null, "end": null, "active": true}
+    ]
+  },
+  "employees": [
+    {"id": "e01", "name": "한지우", "tags": ["매니저"]},
+    {"id": "e02", "name": "서도윤", "tags": ["바리스타"]},
+    {"id": "e03", "name": "문서아", "tags": ["수습"]},
+    {"id": "e04", "name": "배하준", "tags": ["매니저", "바리스타"]},
+    {"id": "e05", "name": "임채원", "tags": []},
+    {"id": "e06", "name": "홍예준", "tags": ["수습"]},
+    {"id": "e07", "name": "송다은", "tags": ["바리스타"]},
+    {"id": "e08", "name": "노시우", "tags": []},
+    {"id": "e09", "name": "류지아", "tags": ["매니저"]},
+    {"id": "e10", "name": "전태오", "tags": ["수습", "바리스타"]}
+  ],
+  "period": {"start_date": "2027-02-01", "length": 14},
+  "holidays": [6, 7, 8, 9]
+}

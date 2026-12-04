@@ -1,9 +1,12 @@
 """LLM 번역 정확도 eval.
 
-uv run python eval/run.py [--dry-run] [--gate] [--limit N] [--ids r01,r02]
+uv run python eval/run.py [--split dev|test] [--repeat N] [--dry-run] [--gate] [--limit N] [--ids r01,r02]
 
---dry-run은 API를 호출하지 않고 데이터셋만 검증한다. 실행 모드는 결과를 eval/results.md에 쓴다.
-결과에 묶음별 완전 일치율과 합격 여부(전체 90%, time-window 90%)를 낸다. --gate는 불합격이면 exit 1.
+세트는 둘이다. dev(dataset.jsonl, 샘플 매장)는 프롬프트를 고칠 때 보는 조정용이고,
+test(test.jsonl, 평가 매장)는 프롬프트를 고칠 때 보지 않는 평가용이다. test 문장은 프롬프트 예시·dev 문장과 닮으면 검증에서 거절한다.
+--dry-run은 API를 호출하지 않고 데이터셋만 검증한다. 실행 모드는 결과를 세트의 결과 파일에 쓴다.
+결과에 묶음별 완전 일치율과 합격 여부(전체 90%, time-window 90%)를 낸다. --repeat N이면 N번 돌려 평균으로 판정하고
+최소~최대를 함께 적는다. --gate는 불합격이면 exit 1.
 
 채점은 의미 기준이다(ADR-019). 고정 시드 무작위 근무표와, 기대 규칙이 세는 칸을 뒤집은 근무표에서
 evaluate.evaluate_rule의 위반 집합이 모두 같고 hardness(soft면 priority도)가 같으면 같은 규칙으로 본다.
@@ -13,6 +16,7 @@ evaluate.evaluate_rule의 위반 집합이 모두 같고 hardness(soft면 priori
 """
 
 import argparse
+import difflib
 import json
 import math
 import os
@@ -23,7 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -50,26 +54,51 @@ from backend.domain.models import (  # noqa: E402
 )
 from backend.env import load_local_env  # noqa: E402
 from backend.llm.client import (  # noqa: E402
-    AnthropicClient,
     LLMClient,
     LLMConfigError,
     ToolCallResult,
+    create_llm_client,
 )
+from backend.llm.prompts import TIME_WINDOW_EXAMPLES, TRANSLATE_EXAMPLES  # noqa: E402
 from backend.llm.translator import translate  # noqa: E402
 from backend.solver import evaluate, select  # noqa: E402
 
 DATASET = ROOT / "eval" / "dataset.jsonl"
 RESULTS = ROOT / "eval" / "results.md"
-# eval 매장 = 샘플 매장(기본 근무조, 리더 3명, 신입 2명, 11/2부터 28일)
+# dev 매장 = 샘플 매장(기본 근무조, 리더 3명, 신입 2명, 11/2부터 28일)
 SAMPLE = ROOT / "lib" / "samples" / "shop-12.json"
-STATUSES = ("ok", "clarify", "unsupported")
-SCOPES = ("shop", "period")
-SETS = ("basic", "config", "time-window", "hours", "tag", "conditional", "pair")
-EXPECTED_TYPES = ("rule", "fixed_assignment")
+
 
 # 합격 기준: 케이스 완전 일치율. 낮추지 않는다
 GATE_TOTAL_EXACT = 0.90
 GATE_EXACT = {"time-window": 0.90}
+
+
+class Split(NamedTuple):
+    dataset: Path
+    shop: Path
+    results: Path
+    set_targets: dict[str, float]  # 묶음별 합격 기준
+
+
+# test는 핵심 27문장이라 묶음마다 2~3문장뿐이어서 묶음 기준을 두지 않는다.
+# test 매장은 근무조·태그·이름이 샘플 매장과 겹치지 않는다
+SPLITS = {
+    "dev": Split(DATASET, SAMPLE, RESULTS, GATE_EXACT),
+    "test": Split(ROOT / "eval" / "test.jsonl", ROOT / "eval" / "test-shop.json", ROOT / "eval" / "results-test.md", {}),
+}
+# test 문장의 유형: 왜 이 문장을 시험하는가
+GROUPS = {
+    "common": "자주 쓰는 요청",
+    "silent": "틀리면 조용히 잘못됨",
+    "stop": "멈춰야 함(되묻기·거절)",
+}
+# test 문장이 프롬프트 예시·dev 문장과 이만큼 닮으면 거절한다(difflib 비율)
+LEAK_SIMILARITY = 0.6
+STATUSES = ("ok", "clarify", "unsupported")
+SCOPES = ("shop", "period")
+SETS = ("basic", "config", "time-window", "hours", "tag", "conditional", "pair")
+EXPECTED_TYPES = ("rule", "fixed_assignment")
 
 # 의미 판정: 무작위 근무표 수, 기대 규칙의 세기마다 세는 칸을 뒤집은 근무표 수, 시드
 K_RANDOM = 50
@@ -81,8 +110,8 @@ _FILLER = {"id": "eval", "scope": "shop", "source_text": "eval", "weight": 1}
 _DUMP_EXCLUDE = {"id", "scope", "source_text", "enabled", "weight"}
 
 
-def _shop() -> dict:
-    return json.loads(SAMPLE.read_text(encoding="utf-8"))
+def _shop(path: Path = SAMPLE) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _known_tags(shop: dict) -> set[str]:
@@ -97,8 +126,8 @@ def load_dataset(path: Path) -> list[dict]:
 # --- 근무 형태 ---
 
 
-def _base_config() -> ShopConfig:
-    return ShopConfig.model_validate(_shop()["config"])
+def _base_config(shop: dict | None = None) -> ShopConfig:
+    return ShopConfig.model_validate((shop or _shop())["config"])
 
 
 def _apply_changes(config: ShopConfig, changes: list, only_new: bool = False) -> tuple[ShopConfig, list[str]]:
@@ -121,9 +150,9 @@ def _apply_changes(config: ShopConfig, changes: list, only_new: bool = False) ->
     return ShopConfig(shifts=list(shifts.values())), errors
 
 
-def judge_config(expected_changes: list, actual_changes: list = ()) -> ShopConfig:
+def judge_config(expected_changes: list, actual_changes: list = (), shop: dict | None = None) -> ShopConfig:
     """판정 근무표의 근무 형태: 기본 + 기대 설정 변경 + 실제 출력이 새로 더한 코드."""
-    config, _ = _apply_changes(_base_config(), expected_changes)
+    config, _ = _apply_changes(_base_config(shop), expected_changes)
     try:
         config, _ = _apply_changes(config, list(actual_changes), only_new=True)
     except ValidationError:  # 실제 출력이 근무 형태를 깨면 기대 근무 형태로만 판정한다(블록은 불일치가 된다)
@@ -172,9 +201,9 @@ def _targets(request: ScheduleRequest, spec: Any) -> list[tuple[list[tuple[str, 
     ]
 
 
-def judge_schedules(case: dict | None, config: ShopConfig, expected: list) -> list[tuple[ScheduleRequest, dict]]:
+def judge_schedules(case: dict | None, config: ShopConfig, expected: list, shop: dict | None = None) -> list[tuple[ScheduleRequest, dict]]:
     """판정 근무표: 무작위 K_RANDOM개(이월 포함) + 기대 규칙의 세기마다 세는 칸을 뒤집은 FLIPS_PER_COUNT개. 고정 시드."""
-    shop = _shop()
+    shop = shop or _shop()
     period, holidays = _period(case, shop)
     rng = random.Random(SEED)
     codes = [s.code for s in config.shifts if s.active]
@@ -259,11 +288,13 @@ def _judge_key(spec: Any, schedules: list) -> tuple:
     return (_signature(spec, schedules), spec.hardness, priority)
 
 
-def score_constraints(expected: list, actual: list, case: dict | None = None, config: ShopConfig | None = None) -> tuple[int, int, int]:
+def score_constraints(
+    expected: list, actual: list, case: dict | None = None, config: ShopConfig | None = None, shop: dict | None = None
+) -> tuple[int, int, int]:
     """의미 기준 일대일 매칭(식 규칙 단위). (일치 수, 기대 수, 실제 수)."""
-    config = config or judge_config([])
+    config = config or judge_config([], shop=shop)
     exp_rules, act_rules = [_spec(c) for c in expected], [_spec(c) for c in actual]
-    schedules = judge_schedules(case, config, exp_rules)
+    schedules = judge_schedules(case, config, exp_rules, shop)
     e = Counter(_judge_key(s, schedules) for s in exp_rules)
     a = Counter(_judge_key(s, schedules) for s in act_rules)
     return sum((e & a).values()), len(exp_rules), len(act_rules)
@@ -292,8 +323,8 @@ def _people_selectors(spec: Any) -> list[People]:
     return [body.for_each.people] + [c.who for c in rule_counts(body) if c.who is not None]
 
 
-def validate_dataset(cases: list[dict]) -> list[str]:
-    shop = _shop()
+def validate_dataset(cases: list[dict], shop: dict | None = None) -> list[str]:
+    shop = shop or _shop()
     known_tags = _known_tags(shop)
     errors: list[str] = []
     ids = [c.get("id") for c in cases]
@@ -329,7 +360,7 @@ def validate_dataset(cases: list[dict]) -> list[str]:
             continue
 
         try:
-            config, change_errors = _apply_changes(_base_config(), changes)
+            config, change_errors = _apply_changes(_base_config(shop), changes)
             errors += [f"{cid}: {e}" for e in change_errors]
             specs = [{**_FILLER, **x, "id": f"{cid}-{i}", "scope": c.get("scope")} for i, x in enumerate(constraints)]
             req = ScheduleRequest.model_validate(
@@ -350,6 +381,33 @@ def validate_dataset(cases: list[dict]) -> list[str]:
             tags = {t for sel in _people_selectors(spec) for t in (*(sel.tags or []), *sel.exclude_tags)}
             if tags - known_tags:
                 errors.append(f"{cid}: eval 매장에 없는 태그 {sorted(tags - known_tags)}")
+    return errors
+
+
+def reference_texts() -> list[str]:
+    """프롬프트를 고칠 때 본 문장: 프롬프트 예시와 dev 케이스."""
+    examples = [text for text, _ in (*TRANSLATE_EXAMPLES, *TIME_WINDOW_EXAMPLES)]
+    return examples + [c["text"] for c in load_dataset(DATASET)]
+
+
+def core_errors(cases: list[dict]) -> list[str]:
+    """test 케이스는 유형(group)과 왜 시험하는지(why)가 있어야 한다."""
+    errors = []
+    for c in cases:
+        if c.get("group") not in GROUPS:
+            errors.append(f"{c.get('id')}: group 값 {c.get('group')!r}")
+        if not c.get("why"):
+            errors.append(f"{c.get('id')}: why 없음")
+    return errors
+
+
+def leak_errors(cases: list[dict], references: list[str]) -> list[str]:
+    """references와 LEAK_SIMILARITY 이상 닮은 케이스."""
+    errors = []
+    for c in cases:
+        ratio, ref = max(((difflib.SequenceMatcher(None, c["text"], r).ratio(), r) for r in references), default=(0.0, ""))
+        if ratio >= LEAK_SIMILARITY:
+            errors.append(f"{c['id']}: 본 문장과 닮음 {ratio:.2f} {ref!r}")
     return errors
 
 
@@ -390,6 +448,7 @@ class CaseResult:
     exact: bool
     set: str = "basic"
     actual_changes: list[dict] = field(default_factory=list)  # 실제 근무 형태 변경(ShiftDef)
+    group: str | None = None  # test 케이스의 유형(GROUPS)
 
 
 def _request(case: dict, shop: dict) -> TranslateRequest:
@@ -427,8 +486,8 @@ def run_case(case: dict, client: LLMClient, shop: dict) -> CaseResult:
         error = f"{type(e).__name__}: {e}"
     latency = time.perf_counter() - start
 
-    config = judge_config(exp_changes, changes)
-    tp, n_exp, n_act = score_constraints(exp_constraints, actual, case, config)
+    config = judge_config(exp_changes, changes, shop)
+    tp, n_exp, n_act = score_constraints(exp_constraints, actual, case, config, shop)
     ctp, cn_exp, cn_act = score_config_changes(exp_changes, changes)
     tp, n_exp, n_act = tp + ctp, n_exp + cn_exp, n_act + cn_act
     exact = status == expected["status"] and tp == n_exp == n_act
@@ -450,11 +509,12 @@ def run_case(case: dict, client: LLMClient, shop: dict) -> CaseResult:
         exact=exact,
         set=case.get("set", "basic"),
         actual_changes=[ch.shift.model_dump(mode="json") for ch in changes],
+        group=case.get("group"),
     )
 
 
-def run_cases(cases: list[dict], client: LLMClient, progress: bool = False) -> list[CaseResult]:
-    shop = _shop()
+def run_cases(cases: list[dict], client: LLMClient, progress: bool = False, shop: dict | None = None) -> list[CaseResult]:
+    shop = shop or _shop()
     results = []
     for i, case in enumerate(cases, 1):
         r = run_case(case, client, shop)
@@ -511,35 +571,49 @@ def aggregate_by_set(results: list[CaseResult]) -> dict[str, dict[str, Any]]:
     return {s: aggregate([r for r in results if r.set == s]) for s in SETS if any(r.set == s for r in results)}
 
 
-def gate_failures(metrics: dict, by_set: dict[str, dict]) -> list[str]:
-    """합격 기준 미달 항목. 비어 있으면 합격."""
+def aggregate_by_group(results: list[CaseResult]) -> dict[str, dict[str, Any]]:
+    return {g: aggregate([r for r in results if r.group == g]) for g in GROUPS if any(r.group == g for r in results)}
+
+
+def exact_spread(runs: list[list[CaseResult]]) -> dict[str, tuple[float, float]]:
+    """반복 실행마다 완전 일치율의 (최소, 최대). 전체와 묶음별."""
+    rates: dict[str, list[float]] = {"전체": []}
+    for results in runs:
+        rates["전체"].append(aggregate(results)["exact_match_rate"])
+        for s, m in aggregate_by_set(results).items():
+            rates.setdefault(s, []).append(m["exact_match_rate"])
+    return {k: (min(v), max(v)) for k, v in rates.items()}
+
+
+def gate_failures(metrics: dict, by_set: dict[str, dict], targets: dict[str, float] = GATE_EXACT) -> list[str]:
+    """합격 기준 미달 항목. 비어 있으면 합격. targets는 묶음별 기준."""
     out = []
     total = metrics["exact_match_rate"]
     if (total or 0) < GATE_TOTAL_EXACT:
         out.append(f"전체 완전 일치율 {_pct(total)} < {GATE_TOTAL_EXACT:.0%}")
-    for s, target in GATE_EXACT.items():
+    for s, target in targets.items():
         rate = by_set.get(s, {}).get("exact_match_rate")
         if rate is None or rate < target:
             out.append(f"{s} 완전 일치율 {_pct(rate)} < {target:.0%}")
     return out
 
 
-def _gate_criteria() -> str:
-    return " · ".join([f"전체 ≥ {GATE_TOTAL_EXACT:.0%}"] + [f"{s} ≥ {t:.0%}" for s, t in GATE_EXACT.items()])
+def _gate_criteria(targets: dict[str, float] = GATE_EXACT) -> str:
+    return " · ".join([f"전체 ≥ {GATE_TOTAL_EXACT:.0%}"] + [f"{s} ≥ {t:.0%}" for s, t in targets.items()])
 
 
-def _verdict(metrics: dict, by_set: dict[str, dict]) -> str:
-    return "불합격" if gate_failures(metrics, by_set) else "합격"
+def _verdict(metrics: dict, by_set: dict[str, dict], targets: dict[str, float] = GATE_EXACT) -> str:
+    return "불합격" if gate_failures(metrics, by_set, targets) else "합격"
 
 
-def gate_report(metrics: dict, by_set: dict[str, dict]) -> list[str]:
+def gate_report(metrics: dict, by_set: dict[str, dict], targets: dict[str, float] = GATE_EXACT) -> list[str]:
     """묶음별 정확도와 합격 여부(터미널 출력)."""
     rates = ", ".join(f"{s} {_pct(m['exact_match_rate'])} ({m['cases']}개)" for s, m in by_set.items())
     return [
         f"묶음별 완전 일치: {rates}",
         f"전체 완전 일치: {_pct(metrics['exact_match_rate'])}, 스키마 유효율: {_pct(metrics['schema_valid_rate'])}",
-        f"합격 기준: {_gate_criteria()} → {_verdict(metrics, by_set)}",
-        *[f"미달: {f}" for f in gate_failures(metrics, by_set)],
+        f"합격 기준: {_gate_criteria(targets)} → {_verdict(metrics, by_set, targets)}",
+        *[f"미달: {f}" for f in gate_failures(metrics, by_set, targets)],
     ]
 
 
@@ -591,12 +665,33 @@ def _history_rows(path: Path) -> list[str]:
     return [line for line in section.splitlines() if line.startswith("| ") and not line.startswith("| 실행 시각") and line.count("|") == columns]
 
 
-def write_results(path: Path, metrics: dict, results: list[CaseResult], model: str, by_set: dict | None = None) -> None:
+def write_results(
+    path: Path,
+    metrics: dict,
+    results: list[CaseResult],
+    model: str,
+    by_set: dict | None = None,
+    dataset: str = "eval/dataset.jsonl",
+    repeat: int = 1,
+    spread: dict[str, tuple[float, float]] | None = None,
+    targets: dict[str, float] = GATE_EXACT,
+) -> None:
+    """results는 반복 실행을 모두 이은 목록이다. 지표는 그 평균, spread는 실행마다의 (최소, 최대)."""
     by_set = by_set if by_set is not None else aggregate_by_set(results)
     now = datetime.now().astimezone().isoformat(timespec="seconds")
-    verdict = _verdict(metrics, by_set)
+    verdict = _verdict(metrics, by_set, targets)
+    n_cases = metrics["cases"] // repeat
+    cases_cell = f"{n_cases}×{repeat}" if repeat > 1 else str(n_cases)
+
+    def rate(key: str, m: dict) -> str:
+        text = _pct(m["exact_match_rate"])
+        if spread and key in spread:
+            lo, hi = spread[key]
+            text += f" ({lo * 100:.1f}~{hi:.1%})"
+        return text
+
     row = (
-        f"| {now} | `{model}` | {metrics['cases']} | "
+        f"| {now} | `{model}` | {cases_cell} | "
         + " | ".join(_pct(by_set[s]["exact_match_rate"]) if s in by_set else "-" for s in SETS)
         + f" | {_pct(metrics['exact_match_rate'])} | {_pct(metrics['schema_valid_rate'])} | {verdict} |"
     )
@@ -606,35 +701,48 @@ def write_results(path: Path, metrics: dict, results: list[CaseResult], model: s
         "",
         f"- 실행 시각: {now}",
         f"- 모델: `{model}`",
-        f"- 데이터셋: `eval/dataset.jsonl` ({metrics['cases']}개)",
+        f"- 데이터셋: `{dataset}` ({n_cases}개)",
+        *([f"- 반복: {repeat}회 (완전 일치율은 평균, 괄호는 최소~최대)"] if repeat > 1 else []),
         f"- 판정: 의미 기준(무작위 근무표 {K_RANDOM}개 + 기대 규칙의 세기마다 세는 칸을 뒤집은 근무표 {FLIPS_PER_COUNT}개, 시드 {SEED}, "
         "위반은 evaluate.evaluate_rule)",
         "",
-        f"- 합격 기준: {_gate_criteria()} → **{verdict}**",
-        *[f"- 미달: {f}" for f in gate_failures(metrics, by_set)],
+        f"- 합격 기준: {_gate_criteria(targets)} → **{verdict}**",
+        *[f"- 미달: {f}" for f in gate_failures(metrics, by_set, targets)],
         "",
+    ]
+    by_group = aggregate_by_group(results)
+    if by_group:
+        lines += ["## 유형별 정확도", "", "| 유형 | 케이스 | 완전 일치율 | status 정확도 | 제약 F1 |", "|---|---|---|---|---|"]
+        for g, m in by_group.items():
+            lines.append(f"| {GROUPS[g]} | {m['cases'] // repeat} | {_pct(m['exact_match_rate'])} | {_pct(m['status_accuracy'])} | {_pct(m['f1'])} |")
+        lines.append("")
+    lines += [
         "## 묶음별 정확도",
         "",
         "| 묶음 | 케이스 | 완전 일치율 | 목표 | status 정확도 | 제약 F1 | 스키마 유효율 |",
         "|---|---|---|---|---|---|---|",
     ]
     for s, m in by_set.items():
-        target = f"≥ {GATE_EXACT[s]:.0%}" if s in GATE_EXACT else "-"
+        target = f"≥ {targets[s]:.0%}" if s in targets else "-"
         lines.append(
-            f"| {s} | {m['cases']} | {_pct(m['exact_match_rate'])} | {target} | {_pct(m['status_accuracy'])} "
+            f"| {s} | {m['cases'] // repeat} | {rate(s, m)} | {target} | {_pct(m['status_accuracy'])} "
             f"| {_pct(m['f1'])} | {_pct(m['schema_valid_rate'])} |"
         )
-    lines.append(f"| 전체 | {metrics['cases']} | {_pct(metrics['exact_match_rate'])} | ≥ {GATE_TOTAL_EXACT:.0%} | {_pct(metrics['status_accuracy'])} "
+    lines.append(f"| 전체 | {n_cases} | {rate('전체', metrics)} | ≥ {GATE_TOTAL_EXACT:.0%} | {_pct(metrics['status_accuracy'])} "
                  f"| {_pct(metrics['f1'])} | {_pct(metrics['schema_valid_rate'])} |")
     lines += ["", "## 전체 지표", "", "| 지표 | 값 |", "|---|---|"]
     for key, label, fmt in _LABELS:
         value = metrics[key]
         lines.append(f"| {label} | {'-' if value is None else fmt.format(value)} |")
 
-    failures = [r for r in results if not r.exact]
+    fail_counts = Counter(r.id for r in results if not r.exact)
+    failures = list({r.id: r for r in reversed(results) if not r.exact}.values())[::-1]  # 케이스마다 처음 실패한 결과
     lines += ["", f"## 실패 케이스 ({len(failures)}개)", ""]
     if failures:
-        lines += ["| id | set | 입력 | 기대값 | 실제값 |", "|---|---|---|---|---|"]
+        if repeat > 1:
+            lines += ["| id | set | 실패 | 입력 | 기대값 | 실제값 |", "|---|---|---|---|---|---|"]
+        else:
+            lines += ["| id | set | 입력 | 기대값 | 실제값 |", "|---|---|---|---|---|"]
         for r in failures:
             expected = r.expected["status"]
             if expected == "ok":
@@ -649,7 +757,8 @@ def write_results(path: Path, metrics: dict, results: list[CaseResult], model: s
                     actual += f" 설정 {_cell(r.actual_changes)}"
             else:
                 actual = f"{r.status}: {r.detail}"
-            lines.append(f"| {r.id} | {r.set} | {_cell(r.text)} | {_cell(expected)} | {_cell(actual)} |")
+            count = f" {fail_counts[r.id]}/{repeat} |" if repeat > 1 else ""
+            lines.append(f"| {r.id} | {r.set} |{count} {_cell(r.text)} | {_cell(expected)} | {_cell(actual)} |")
     else:
         lines.append("없음")
     lines += ["", HISTORY, "", *_HISTORY_HEAD, *history]
@@ -668,14 +777,20 @@ def _select(cases: list[dict], ids: str | None, limit: int | None) -> list[dict]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="LLM 번역 정확도 eval")
+    parser.add_argument("--split", choices=sorted(SPLITS), default="dev", help="dev(조정용) 또는 test(평가용)")
+    parser.add_argument("--repeat", type=int, default=1, help="N번 돌려 평균으로 판정")
     parser.add_argument("--dry-run", action="store_true", help="API를 호출하지 않고 데이터셋만 검증")
     parser.add_argument("--gate", action="store_true", help="불합격이면 exit 1")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--ids", help="쉼표로 구분한 케이스 id")
     args = parser.parse_args(argv)
 
-    cases = load_dataset(DATASET)
-    errors = validate_dataset(cases)
+    split = SPLITS[args.split]
+    shop = _shop(split.shop)
+    cases = load_dataset(split.dataset)
+    errors = validate_dataset(cases, shop)
+    if args.split == "test":
+        errors += core_errors(cases) + leak_errors(cases, reference_texts())
     if errors:
         for e in errors:
             print(e, file=sys.stderr)
@@ -689,22 +804,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     load_local_env(str(ROOT / ".env.local"))
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("ANTHROPIC_API_KEY가 없습니다. .env.local 또는 환경 변수에 설정하세요.", file=sys.stderr)
-        return 2
     try:
-        client = AnthropicClient()
-        results = run_cases(cases, client, progress=True)
+        client = create_llm_client()
+        runs = [run_cases(cases, client, progress=True, shop=shop) for _ in range(args.repeat)]
     except LLMConfigError as e:
         print(f"설정 오류: {e}", file=sys.stderr)
         return 2
 
+    results = [r for rs in runs for r in rs]
     metrics = aggregate(results)
     by_set = aggregate_by_set(results)
-    write_results(RESULTS, metrics, results, model=client.model, by_set=by_set)
-    print(f"결과: {os.path.relpath(RESULTS, ROOT)}")
-    print("\n".join(gate_report(metrics, by_set)))
-    return 1 if args.gate and gate_failures(metrics, by_set) else 0
+    dataset = os.path.relpath(split.dataset, ROOT)
+    write_results(split.results, metrics, results, model=client.model, by_set=by_set, dataset=dataset, repeat=args.repeat,
+                  spread=exact_spread(runs) if args.repeat > 1 else None, targets=split.set_targets)
+    print(f"결과: {os.path.relpath(split.results, ROOT)}")
+    print("\n".join(gate_report(metrics, by_set, split.set_targets)))
+    return 1 if args.gate and gate_failures(metrics, by_set, split.set_targets) else 0
 
 
 if __name__ == "__main__":

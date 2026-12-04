@@ -639,10 +639,9 @@ def test_write_results_drops_old_history_rows(tmp_path):
 
 
 def test_gate_exit_1(monkeypatch, tmp_path):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(run, "load_local_env", lambda *a, **k: None)
-    monkeypatch.setattr(run, "RESULTS", tmp_path / "results.md")
-    monkeypatch.setattr(run, "AnthropicClient", lambda: FakeClient(*[ok({"unsupported_reason": "x"})] * 200))
+    monkeypatch.setitem(run.SPLITS, "dev", run.SPLITS["dev"]._replace(results=tmp_path / "results.md"))
+    monkeypatch.setattr(run, "create_llm_client", lambda: FakeClient(*[ok({"unsupported_reason": "x"})] * 200))
     monkeypatch.setattr(run, "_select", lambda cases, ids, limit: cases[:2])
     assert run.main(["--gate"]) == 1
     assert (tmp_path / "results.md").exists()
@@ -656,10 +655,19 @@ def test_dry_run_exit_0(capsys):
 
 
 def test_missing_key_exit_2(monkeypatch, capsys):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(run, "load_local_env", lambda *a, **k: None)
     assert run.main(["--limit", "1"]) == 2
-    assert "ANTHROPIC_API_KEY가 없습니다" in capsys.readouterr().err
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_missing_upstage_key_exit_2(monkeypatch, capsys):
+    monkeypatch.setenv("LLM_PROVIDER", "upstage")
+    monkeypatch.delenv("UPSTAGE_API_KEY", raising=False)
+    monkeypatch.setattr(run, "load_local_env", lambda *a, **k: None)
+    assert run.main(["--limit", "1"]) == 2
+    assert "UPSTAGE_API_KEY" in capsys.readouterr().err
 
 
 def test_score_keeps_forbid_pattern_order():
@@ -667,3 +675,149 @@ def test_score_keeps_forbid_pattern_order():
     # 금지 패턴 여럿은 패턴마다 규칙이라 규칙 단위로 맞춘다
     assert score([ca, cm], [cm, ca]) == (2, 2, 2)
     assert score([ca], [ac]) == (0, 1, 1)
+
+
+# --- 세트(dev/test), 매장 지정, 예시 겹침, 반복 실행 ---
+
+TEST_SHOP = {
+    "config": {"shifts": [
+        {"code": "E", "name": "얼리", "hours": 6, "start": "07:00", "end": "13:00"},
+        {"code": "N", "name": "나이트", "hours": 6, "start": "16:00", "end": "22:00"},
+        {"code": "O", "name": "휴무", "hours": 0},
+    ]},
+    "employees": [{"id": "e01", "name": "가", "tags": ["매니저"]}, {"id": "e02", "name": "나", "tags": []}],
+    "period": {"start_date": "2027-02-01", "length": 14},
+    "holidays": [8],
+}
+E_ = {"in": ["E"]}
+
+
+def test_splits():
+    assert set(run.SPLITS) == {"dev", "test"}
+    dev, test = run.SPLITS["dev"], run.SPLITS["test"]
+    assert (dev.dataset, dev.shop, dev.results) == (run.DATASET, run.SAMPLE, run.RESULTS)
+    assert len({dev.dataset, test.dataset}) == len({dev.shop, test.shop}) == len({dev.results, test.results}) == 2
+    # 묶음 기준(time-window 90%)은 dev에만. test는 27문장이라 묶음마다 2~3문장뿐이다
+    assert dev.set_targets == run.GATE_EXACT and test.set_targets == {}
+
+
+def test_gate_with_set_targets():
+    sets = {"time-window": {"exact_match_rate": 0.5, "cases": 2}}
+    assert run.gate_failures({"exact_match_rate": 0.95}, sets)
+    assert run.gate_failures({"exact_match_rate": 0.95}, sets, targets={}) == []
+    assert "time-window" not in run._gate_criteria({})
+
+
+def test_core_errors():
+    good = case("a", {"status": "clarify"}, group="stop", why="명단 밖 사람")
+    assert run.core_errors([good]) == []
+    assert run.core_errors([case("a", {"status": "clarify"}, why="x")])  # group 없음
+    assert run.core_errors([case("a", {"status": "clarify"}, group="nope", why="x")])  # group 값
+    assert run.core_errors([case("a", {"status": "clarify"}, group="stop")])  # why 없음
+
+
+def test_write_results_groups(tmp_path):
+    cases = [case("a", {"status": "clarify"}, group="stop"), case("b", {"status": "clarify"}, group="silent")]
+    results = run.run_cases(cases, FakeClient(ok({"clarification_question": "?"}), ok({"unsupported_reason": "x"})))
+    assert [r.group for r in results] == ["stop", "silent"]
+    by_group = run.aggregate_by_group(results)
+    assert by_group["stop"]["exact_match_rate"] == 1.0 and by_group["silent"]["exact_match_rate"] == 0.0
+    out = tmp_path / "results.md"
+    run.write_results(out, run.aggregate(results), results, model="fake-model", by_set=run.aggregate_by_set(results), targets={})
+    text = out.read_text(encoding="utf-8")
+    assert "## 유형별 정확도" in text and f"| {run.GROUPS['stop']} | 1 | 100.0% |" in text
+    assert "time-window" not in text.split("## 묶음별 정확도")[0]  # 합격 기준에 묶음 기준이 없다
+
+
+def test_validate_dataset_uses_given_shop():
+    cases = [case("a", {"status": "ok", "constraints": [R.count("x", E_, "day", lo=1, people={"tags": ["매니저"]})]}, today="2027-01-27")]
+    assert run.validate_dataset(cases, TEST_SHOP) == []
+    assert run.validate_dataset(cases)  # 샘플 매장에는 E와 매니저가 없다
+
+
+def test_score_and_run_use_given_shop():
+    rule_ = R.count("x", E_, "day", lo=1)
+    assert score([rule_], [rule_], shop=TEST_SHOP) == (1, 1, 1)
+    cases = [case("a", {"status": "ok", "constraints": [rule_]}, today="2027-01-27", scope="shop")]
+    (r,) = run.run_cases(cases, FakeClient(ok({"rules": [draft(rule_)]})), shop=TEST_SHOP)
+    assert r.exact is True
+
+
+def test_leak_errors():
+    refs = ["평일 오픈 2명, 주말은 3명", "마감은 고르게"]
+    cases = [case("a", {"status": "clarify"}, text="평일 오픈 2명, 주말은 3명이요"), case("b", {"status": "clarify"}, text="수습은 주 20시간까지만")]
+    errors = run.leak_errors(cases, refs)
+    assert len(errors) == 1 and errors[0].startswith("a:")
+
+
+def test_reference_texts_include_prompt_examples_and_dev():
+    refs = run.reference_texts()
+    assert "마감은 고르게" in refs  # 프롬프트 예시
+    assert "마감 다음 날은 무조건 쉬게 해 주세요" in refs  # dev 케이스
+
+
+def test_exact_spread():
+    a = [run.CaseResult(**{**_RESULT, "id": "a", "exact": True}), run.CaseResult(**{**_RESULT, "id": "b", "exact": False, "set": "pair"})]
+    b = [run.CaseResult(**{**_RESULT, "id": "a", "exact": True}), run.CaseResult(**{**_RESULT, "id": "b", "exact": True, "set": "pair"})]
+    spread = run.exact_spread([a, b])
+    assert spread["전체"] == (0.5, 1.0) and spread["basic"] == (1.0, 1.0) and spread["pair"] == (0.0, 1.0)
+
+
+_RESULT = dict(id="a", text="t", expected={"status": "clarify"}, status="clarify", actual=[], detail="?", error=None, retries=0,
+               latency_s=1.0, input_tokens=1, output_tokens=1, tp=0, n_expected=0, n_actual=0, exact=True)
+
+
+def test_write_results_repeat(tmp_path):
+    cases = [case("a", {"status": "clarify"}), case("b", {"status": "clarify"})]
+    runs = [
+        run.run_cases(cases, FakeClient(ok({"clarification_question": "?"}), ok({"unsupported_reason": "x"}))),
+        run.run_cases(cases, FakeClient(ok({"clarification_question": "?"}), ok({"clarification_question": "?"}))),
+    ]
+    results = [r for rs in runs for r in rs]
+    out = tmp_path / "results.md"
+    run.write_results(out, run.aggregate(results), results, model="fake-model", by_set=run.aggregate_by_set(results),
+                      dataset="eval/test.jsonl", repeat=2, spread=run.exact_spread(runs))
+    text = out.read_text(encoding="utf-8")
+    assert "`eval/test.jsonl` (2개)" in text and "반복: 2회" in text
+    assert "| basic | 2 | 75.0% (50.0~100.0%) |" in text
+    assert "## 실패 케이스 (1개)" in text and "| b | basic | 1/2 |" in text
+    history = text.split("## 실행 이력", 1)[1]
+    assert "| 2×2 |" in history
+
+
+def test_main_split_test_dry_run(capsys):
+    assert run.main(["--split", "test", "--dry-run"]) == 0
+    assert "dry-run 통과" in capsys.readouterr().out
+
+
+def test_main_repeat(monkeypatch, tmp_path):
+    monkeypatch.setattr(run, "load_local_env", lambda *a, **k: None)
+    monkeypatch.setitem(run.SPLITS, "dev", run.SPLITS["dev"]._replace(results=tmp_path / "results.md"))
+    monkeypatch.setattr(run, "create_llm_client", lambda: FakeClient(*[ok({"clarification_question": "?"})] * 10))
+    monkeypatch.setattr(run, "_select", lambda cases, ids, limit: cases[:2])
+    run.main(["--repeat", "2"])
+    assert "반복: 2회" in (tmp_path / "results.md").read_text(encoding="utf-8")
+
+
+# --- 평가용(test) 세트 ---
+
+
+def test_test_shop_differs_from_sample():
+    sample, shop = run._shop(), run._shop(run.SPLITS["test"].shop)
+    codes = lambda s: {x["code"] for x in s["config"]["shifts"]} - {"O"}  # noqa: E731
+    tags = lambda s: {t for n in s["employees"] for t in n["tags"]}  # noqa: E731
+    names = lambda s: {n["name"] for n in s["employees"]}  # noqa: E731
+    assert not codes(sample) & codes(shop)
+    assert not tags(sample) & tags(shop)
+    assert not names(sample) & names(shop)
+
+
+def test_real_test_dataset_valid():
+    # 핵심 27문장: 자주 쓰는 요청 10, 틀리면 조용히 잘못됨 12, 멈춤 5
+    split = run.SPLITS["test"]
+    cases = run.load_dataset(split.dataset)
+    assert run.validate_dataset(cases, run._shop(split.shop)) == []
+    assert run.leak_errors(cases, run.reference_texts()) == []
+    assert run.core_errors(cases) == []
+    assert Counter(c["group"] for c in cases) == {"common": 10, "silent": 12, "stop": 5}
+    assert all(c["expected"]["status"] != "ok" for c in cases if c["group"] == "stop")
