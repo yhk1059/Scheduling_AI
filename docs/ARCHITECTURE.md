@@ -31,7 +31,8 @@ backend/              # FastAPI 앱 (무상태)
 ├── env.py            # .env.local 로더 (로컬 전용)
 ├── domain/           # models.py (Pydantic, 단일 기준), constants.py (상한, 시간, 가중치)
 ├── solver/           # CP-SAT: model, select(대상 고르기), compile(식 → CP-SAT, hard·soft), evaluate(근무표 위 식 평가), stats, conflicts — llm을 import하지 않음
-├── llm/              # client, translator, explainer, prompts, pseudonym — solver를 import하지 않음
+├── rule_types/       # 종류 등록부(칸 모델, 해석 칸 기본값, 칸 → 규칙 식 변환). 프로젝트의 다른 패키지 중 backend.domain만 import(ADR-031)
+├── llm/              # client, translator, explainer, prompts, pseudonym. rule_types로 종류 tool·프롬프트를 만듦. solver를 import하지 않음
 ├── gen_types.py      # JSON Schema → lib/types.gen.ts
 ├── gen_demo.py       # 샘플 매장 → lib/samples/demo-schedule.json (랜딩 히어로)
 └── tests/
@@ -67,7 +68,10 @@ scripts/              # harness 전용 + seed.ts(수동 테스트 시드), dinin
 
 ## 데이터 흐름
 ```
-규칙 입력:  UI → POST /api/py/translate → 가명 치환 → Claude(tool use) → Pydantic·참조·빈 대상·모순 검증(재시도 ≤2)
+규칙 입력:  UI → POST /api/py/translate → 가명 치환 → LLM(tool로 종류 고르기·칸 채우기)
+           → 달력 날짜를 기간 인덱스로 변환 → Pydantic 칸 검증
+             종류가 있으면 → 등록부에서 규칙 식으로 변환 → Pydantic·참조·빈 대상·모순 검증(종류 경로 재시도 ≤2)
+             맞는 종류가 없으면(no_fit) → 이전 번역기(LLM이 규칙 식 직접 작성)로 한 번 번역하고 검증
            → 규칙마다 예시 판정(routes가 solver.evaluate로 샘플 근무표의 위반 ≤3)
            → 규칙 카드(결정적 문장 + 예시) + 설정 변경 카드 → 사용자 [적용] → store
 
@@ -128,7 +132,7 @@ POST /api/py/explain
 | solve | 10초 |
 | 충돌 분석 | +5초 |
 | 제안 검증 | 3초 × 3 |
-| translate | LLM 1회 + 재시도 2회. `max_tokens` 제한, SDK 타임아웃 30초 |
+| translate | 종류 경로 LLM 1회 + 재시도 최대 2회. `no_fit`으로 예비 경로에 들어가면 1회 추가. `max_tokens` 제한, SDK 타임아웃 30초 |
 
 - Vercel 함수의 `maxDuration`은 60초다.
 - 솔버에는 항상 `max_time_in_seconds`를 건다.

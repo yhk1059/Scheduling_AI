@@ -10,6 +10,8 @@ import pytest
 from pydantic import ValidationError
 
 from backend.llm.client import ToolCallResult
+from backend.llm.prompts import TYPED_TOOL
+from backend.llm.translator import translate_expression
 from backend.tests import rules as R
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -465,6 +467,8 @@ class FakeClient:
         self.responses = list(responses)
 
     def call_tool(self, *, system: str, messages: list[dict], tool: dict) -> ToolCallResult:
+        if tool["name"] == TYPED_TOOL["name"]:
+            return ok({"no_fit": True})
         return self.responses.pop(0)
 
 
@@ -500,7 +504,9 @@ def test_score_compares_expected_with_draft_actual():
     assert score([NF], [{**NF_DRAFT, "type": "rule"}]) == (0, 1, 1)
 
 
-def test_run_cases_aggregates():
+def test_run_cases_aggregates(monkeypatch):
+    # 식 번역 호출만으로 재시도 횟수와 토큰 집계를 확인한다.
+    monkeypatch.setattr(run, "translate", translate_expression)
     cases = [
         case(
             "a",
@@ -532,7 +538,8 @@ def test_run_cases_aggregates():
     assert m["input_tokens"] == 300 and m["output_tokens"] == 60
 
 
-def test_run_cases_exact_and_error():
+def test_run_cases_exact_and_error(monkeypatch):
+    monkeypatch.setattr(run, "translate", translate_expression)
     cases = [
         case("a", {"status": "ok", "constraints": [leave("e01", [15])]}),
         case("b", {"status": "ok", "constraints": [leave("e02", [3])]}),

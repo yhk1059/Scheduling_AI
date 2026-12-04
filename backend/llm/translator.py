@@ -2,6 +2,7 @@
 
 import calendar
 import json
+import logging
 import uuid
 from datetime import date
 from typing import Any
@@ -34,10 +35,21 @@ from backend.domain.models import (
     rule_counts,
 )
 from backend.llm.client import LLMClient, LLMInvalidOutputError, ToolCallResult
-from backend.llm.prompts import TRANSLATE_SYSTEM, TRANSLATE_TOOL, RuleDraft, TranslatorOutput
+from backend.llm.prompts import (
+    TRANSLATE_SYSTEM,
+    TRANSLATE_TOOL,
+    TYPED_SYSTEM,
+    TYPED_TOOL,
+    RuleDraft,
+    TranslatorOutput,
+    TypedOutput,
+)
 from backend.llm.pseudonym import pseudonymize, restore
+from backend.rule_types import NeedsClarification, TypeContext, to_rule_drafts
 
 TranslateResult = TranslateOk | TranslateClarify | TranslateUnsupported
+
+logger = logging.getLogger(__name__)
 
 _EMPTY_QUESTION = "어떤 규칙인지 조금 더 구체적으로 알려 주세요."
 _EXPR_QUESTION = "규칙을 식으로 세우지 못했어요. 무엇을 몇 번(몇 명) 지켜야 하는지 조금 더 구체적으로 적어 주세요."
@@ -84,7 +96,7 @@ def _md(d: date) -> str:
     return f"{d.month}/{d.day}"
 
 
-def resolve_dates(data: dict, period: Period) -> dict:
+def resolve_dates(data: dict, period: Period, *, require_date_list: bool = False) -> dict:
     """날짜 셀렉터의 dates(YYYY-MM-DD)를 기간 안 인덱스 days로 바꾼 사본. 인덱스 계산은 LLM에 맡기지 않는다."""
     index = {period.date_of(d): d for d in range(1, period.days + 1)}
     first, last = period.start_date, period.date_of(period.days)
@@ -98,6 +110,9 @@ def resolve_dates(data: dict, period: Period) -> dict:
             return sel
         dates = sel.pop("dates", None)
         if dates is None:
+            return sel
+        if require_date_list and not isinstance(dates, list):
+            errors.append(f"{loc}.dates: 달력 날짜(YYYY-MM-DD)를 목록으로 쓰세요")
             return sel
         days = set()
         for s in dates:
@@ -321,7 +336,8 @@ def _parse(result: ToolCallResult, req: TranslateRequest) -> TranslateResult:
     return TranslateOk(status="ok", input_version=v, constraints=specs, config_changes=output.config_changes)
 
 
-def translate(req: TranslateRequest, client: LLMClient) -> TranslateResult:
+def translate_expression(req: TranslateRequest, client: LLMClient) -> TranslateResult:
+    """LLM이 규칙 식을 직접 세우는 이전 번역기."""
     text = pseudonymize(req.text, req.context.employees)
     messages: list[dict] = [{"role": "user", "content": _context_message(req, text)}]
     error: _OutputError | None = None
@@ -341,3 +357,83 @@ def translate(req: TranslateRequest, client: LLMClient) -> TranslateResult:
     if error.clarify:
         return TranslateClarify(status="clarify", input_version=req.input_version, question=error.clarify)
     raise LLMInvalidOutputError(f"재시도 {LLM_MAX_RETRIES}회 후에도 출력이 유효하지 않습니다: {error}")
+
+
+def _parse_typed(result: ToolCallResult, req: TranslateRequest) -> TranslateResult | None:
+    """종류 칸을 검증하고 규칙 식으로 바꾼다. no_fit이면 None을 돌려준다."""
+    if result.stop_reason == "max_tokens":
+        raise _OutputError("응답이 max_tokens에서 잘렸습니다. 더 짧게 다시 제출하세요.")
+    if result.tool_input is None:
+        raise _OutputError(f"{TYPED_TOOL['name']} tool 호출이 없습니다.")
+
+    ctx = req.context
+    try:
+        output = TypedOutput.model_validate(resolve_dates(result.tool_input, ctx.period, require_date_list=True))
+    except ValidationError as e:
+        raise _OutputError(_format_errors(e)) from e
+
+    v = req.input_version
+    if output.unsupported_reason:
+        return TranslateUnsupported(status="unsupported", input_version=v, reason=restore(output.unsupported_reason, ctx.employees))
+    if output.clarification_question:
+        return TranslateClarify(status="clarify", input_version=v, question=restore(output.clarification_question, ctx.employees))
+    if output.no_fit:
+        return None
+    if not output.items and not output.config_changes:
+        return TranslateClarify(status="clarify", input_version=v, question=_EMPTY_QUESTION)
+
+    config, _ = _apply_config_changes(output.config_changes, ctx.config)
+    type_context = TypeContext(config=config or ctx.config, period=ctx.period, holidays=ctx.holidays)
+    try:
+        drafts = [RuleDraft.model_validate(draft) for item in output.items for draft in to_rule_drafts(item, type_context)]
+    except NeedsClarification as e:
+        raise _OutputError(e.question, clarify=e.question) from e
+    except ValidationError as e:
+        raise _OutputError(_format_errors(e)) from e
+
+    specs = _to_specs(TranslatorOutput(rules=drafts, config_changes=output.config_changes), req)
+    for spec in specs:
+        spec.source_text = restore(spec.source_text, ctx.employees)
+    logger.info("translate path=typed types=%s", ",".join(dict.fromkeys(item.type for item in output.items)))
+    return TranslateOk(status="ok", input_version=v, constraints=specs, config_changes=output.config_changes)
+
+
+def translate(req: TranslateRequest, client: LLMClient) -> TranslateResult:
+    """종류 기반으로 번역하고, no_fit이면 이전 번역 tool을 한 번 호출한다(ADR-031)."""
+    text = pseudonymize(req.text, req.context.employees)
+    context_message = {"role": "user", "content": _context_message(req, text)}
+    messages = [context_message]
+    error: _OutputError | None = None
+    for _ in range(1 + LLM_MAX_RETRIES):
+        result = client.call_tool(system=TYPED_SYSTEM, messages=messages, tool=TYPED_TOOL)
+        try:
+            parsed = _parse_typed(result, req)
+        except _OutputError as e:
+            error = e
+            previous = json.dumps(result.tool_input, ensure_ascii=False) if result.tool_input is not None else "(tool 호출 없음)"
+            messages.append({"role": "assistant", "content": f"이전 제출: {previous}"})
+            messages.append({
+                "role": "user",
+                "content": f"이전 제출에 오류가 있습니다: {error}\n오류를 고쳐 {TYPED_TOOL['name']}를 다시 호출하세요.",
+            })
+            continue
+        if parsed is not None:
+            if not isinstance(parsed, TranslateOk):
+                logger.info("translate path=typed")
+            return parsed
+        break
+    else:
+        assert error is not None
+        logger.info("translate path=typed")
+        if error.clarify:
+            return TranslateClarify(status="clarify", input_version=req.input_version, question=restore(error.clarify, req.context.employees))
+        raise LLMInvalidOutputError(f"재시도 {LLM_MAX_RETRIES}회 후에도 출력이 유효하지 않습니다: {error}")
+
+    logger.info("translate path=fallback")
+    result = client.call_tool(system=TRANSLATE_SYSTEM, messages=[context_message], tool=TRANSLATE_TOOL)
+    try:
+        return _parse(result, req)
+    except _OutputError as e:
+        if e.clarify:
+            return TranslateClarify(status="clarify", input_version=req.input_version, question=e.clarify)
+        raise LLMInvalidOutputError(f"이전 번역기 출력이 유효하지 않습니다: {e}") from e

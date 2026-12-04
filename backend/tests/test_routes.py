@@ -29,6 +29,7 @@ from backend.domain.constants import (
     PROPOSAL_VERIFY_TIME_LIMIT_S,
 )
 from backend.llm.client import LLMConfigError, LLMUnavailableError, ToolCallResult
+from backend.llm.prompts import TYPED_TOOL
 from backend.routes import app, get_llm_client
 from backend.solver.model import solve as real_solve
 from backend.tests.rules import DEN_CONFIG, DEN_SHIFTS, cmp, cnt, con, count, history, require, sample_data
@@ -43,10 +44,13 @@ def ok(tool_input: dict | None, stop_reason: str = "tool_use") -> ToolCallResult
 class FakeClient:
     def __init__(self, *responses: ToolCallResult | Exception):
         self.responses = list(responses)
+        self.typed_responses: list[ToolCallResult] = []
         self.calls: list[dict] = []
 
     def call_tool(self, *, system: str, messages: list[dict], tool: dict) -> ToolCallResult:
         self.calls.append({"system": system, "messages": copy.deepcopy(messages), "tool": tool})
+        if tool["name"] == TYPED_TOOL["name"]:
+            return self.typed_responses.pop(0) if self.typed_responses else ok({"no_fit": True})
         r = self.responses.pop(0)
         if isinstance(r, Exception):
             raise r
@@ -280,6 +284,21 @@ def test_translate_examples_keyed_by_rule_id(llm):
     assert all(nid == "e01" and d in (15, 16, 17) for nid, d in ex["marks"])
     names = [n["name"] for n in sample()["employees"]]
     assert not any(name in e["detail"] for e in leave + pair for name in names)
+
+
+def test_typed_translate_attaches_rule_examples(llm):
+    llm.typed_responses = [ok({"items": [{
+        "type": "cell_request", "kind": "leave", "employee": "e01", "source_text": "e01 15일 휴가",
+        "days": {"dates": ["2026-11-15"]},
+    }]})]
+    response = client.post("/api/py/translate", json=translate_body("이영희 15일 휴가"))
+    assert response.status_code == 200
+    body = response.json()
+    (rule,) = body["constraints"]
+    assert rule["source_text"] == "이영희 15일 휴가"
+    assert body["examples"][rule["id"]]
+    assert all(mark == ["e01", 15] for example in body["examples"][rule["id"]] for mark in example["marks"])
+    assert [call["tool"] for call in llm.calls] == [TYPED_TOOL]
 
 
 def test_translate_examples_are_deterministic(llm):
@@ -857,10 +876,10 @@ def test_500_internal_hides_stack(monkeypatch, capsys):
 
 
 def test_log_line_for_llm_request_without_raw_text(llm, capsys):
-    for_each = {**LEAVE_DRAFT["body"]["for_each"], "days": {"dates": ["2026-12-10"]}}
-    bad = ok({"rules": [{**LEAVE_DRAFT, "body": {**LEAVE_DRAFT["body"], "for_each": for_each}, "source_text": "x"}]})
-    good = ok({"rules": [{**LEAVE_DRAFT, "source_text": "e01 15일 휴가"}]})
-    llm.responses = [bad, good]
+    item = {"type": "cell_request", "kind": "leave", "employee": "e01", "source_text": "e01 15일 휴가"}
+    bad = ok({"items": [item | {"days": {"dates": ["2026-12-10"]}}]})
+    good = ok({"items": [item | {"days": {"dates": ["2026-11-15"]}}]})
+    llm.typed_responses = [bad, good]
     capsys.readouterr()
     client.post("/api/py/translate", json=translate_body("이영희 15일 휴가 비밀메모"))
     out = capsys.readouterr()

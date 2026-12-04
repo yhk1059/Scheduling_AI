@@ -29,7 +29,7 @@ from backend.llm.client import (
 )
 from backend.llm.prompts import TIME_WINDOW_EXAMPLES, TRANSLATE_EXAMPLES, TRANSLATE_SYSTEM, TRANSLATE_TOOL, RuleDraft, TranslatorOutput
 from backend.llm.pseudonym import restore
-from backend.llm.translator import resolve_dates, translate
+from backend.llm.translator import resolve_dates, translate_expression
 
 EMPLOYEES = [
     Employee(id="e01", name="이영희"),
@@ -149,7 +149,7 @@ def tagged_request(text: str, scope: str = "shop") -> TranslateRequest:
 
 def retry_then_clarify(output: dict, req: TranslateRequest) -> tuple:
     client = FakeClient(*[ok(output)] * (1 + constants.LLM_MAX_RETRIES))
-    res = translate(req, client)
+    res = translate_expression(req, client)
     assert isinstance(res, TranslateClarify)
     assert len(client.calls) == 1 + constants.LLM_MAX_RETRIES
     return res, last_user_text(client.calls[1])
@@ -160,7 +160,7 @@ def retry_then_clarify(output: dict, req: TranslateRequest) -> tuple:
 
 def test_context_has_period_and_days():
     client = FakeClient(ok({"rules": [CLOSE_FAIR]}))
-    translate(request("마감 공평하게"), client)
+    translate_expression(request("마감 공평하게"), client)
     context = sent_context(client.calls[0])
     assert context["today"] == "2026-10-26" and context["today_weekday"] == "Monday"
     assert context["period"] == {"start": "2026-11-01", "end": "2026-11-30", "length": 30}
@@ -179,7 +179,7 @@ def test_context_has_config_tags_and_known_tags():
     req = request("마감 공평하게")
     req = req.model_copy(update={"context": req.context.model_copy(update={"employees": employees + EMPLOYEES[3:]})})
     client = FakeClient(ok({"rules": [CLOSE_FAIR]}))
-    translate(req, client)
+    translate_expression(req, client)
     context = sent_context(client.calls[0])
     assert [s["code"] for s in context["config"]["shifts"]] == ["A", "M", "C", "O"]
     assert context["config"]["shifts"][3]["start"] is None
@@ -192,7 +192,7 @@ def test_context_has_config_tags_and_known_tags():
 
 def test_context_cross_month_period():
     client = FakeClient(ok({"rules": [CLOSE_FAIR]}))
-    translate(request("마감 공평하게", period=CROSS, holidays=[], today=date(2026, 11, 20)), client)
+    translate_expression(request("마감 공평하게", period=CROSS, holidays=[], today=date(2026, 11, 20)), client)
     context = sent_context(client.calls[0])
     assert context["today_weekday"] == "Friday"
     assert context["period"] == {"start": "2026-11-23", "end": "2026-12-06", "length": 14}
@@ -213,7 +213,7 @@ def test_translate_rules_with_hardness_and_priority():
         priority="high",
     )
     client = FakeClient(ok({"rules": [AFTER_CLOSE, max_work]}))
-    res = translate(request("마감 다음 날은 무조건 쉬게, 웬만하면 5일 넘게 연속 근무 안 하게", "shop"), client)
+    res = translate_expression(request("마감 다음 날은 무조건 쉬게, 웬만하면 5일 넘게 연속 근무 안 하게", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert res.input_version == 7
     assert res.config_changes == []
@@ -230,7 +230,7 @@ def test_translate_rules_with_hardness_and_priority():
 def test_default_hardness_and_priority():
     forbid = rule({"per": "person_day"}, {"any": [cmp(n(C, offset=[0, 0]), "eq", 0), cmp(n(A, offset=[1, 1]), "eq", 0)]})
     client = FakeClient(ok({"rules": [CLOSE_FAIR, forbid]}))
-    res = translate(request("마감 고르게, 마감 다음 오픈 금지", "shop"), client)
+    res = translate_expression(request("마감 고르게, 마감 다음 오픈 금지", "shop"), client)
     nf, fs = res.constraints
     assert (nf.body.kind, nf.hardness, nf.priority, nf.weight) == ("balance", "soft", "low", constants.PRIORITY_WEIGHTS["low"])
     assert (fs.body.kind, fs.hardness, fs.priority) == ("require", "hard", "normal")
@@ -238,7 +238,7 @@ def test_default_hardness_and_priority():
 
 def test_leave_rule_and_pseudonym_restored():
     client = FakeClient(ok({"rules": [leave("e01", ["2026-11-15", "2026-11-16", "2026-11-17"], "e01 15~17일 휴가")]}))
-    res = translate(request("이영희 15~17일 휴가"), client)
+    res = translate_expression(request("이영희 15~17일 휴가"), client)
     (r,) = res.constraints
     assert r.type == "rule" and r.hardness == "hard" and r.scope == "period"
     assert r.body.for_each.people.ids == ["e01"] and r.values["max"].value == 0
@@ -254,7 +254,7 @@ def test_prompt_examples_become_cards(text, output):
     # 프롬프트의 모양별 예시가 그대로 검증을 통과해 카드(식 규칙)가 된다
     rules = [{**r, "source_text": text} for r in output["rules"]]
     client = FakeClient(ok({**output, "rules": rules}))
-    res = translate(tagged_request(text), client)
+    res = translate_expression(tagged_request(text), client)
     assert isinstance(res, TranslateOk), res
     assert len(res.constraints) == len(rules)
     assert all(isinstance(r, Rule) and r.source_text == restore(text, TAGGED) for r in res.constraints)
@@ -271,7 +271,7 @@ def test_conditional_and_pair_rules_are_ok():
     apart = rule({"per": "day"}, cmp(n(C, who={"ids": ["e01", "e02"]}), "le", 1))
     together = rule({"per": "day"}, cmp(n(A, who={"ids": ["e01"]}), "eq", n(A, who={"ids": ["e02"]})))
     client = FakeClient(ok({"rules": [conditional, apart, together]}))
-    res = translate(tagged_request("신입가 마감면 리더도, e01·e02 마감 따로, 오픈은 같이"), client)
+    res = translate_expression(tagged_request("신입가 마감면 리더도, e01·e02 마감 따로, 오픈은 같이"), client)
     assert isinstance(res, TranslateOk)
     c, a, t = res.constraints
     assert c.body.when.left.who.tags == ["신입"]
@@ -288,7 +288,7 @@ def test_config_change_with_dependent_rule():
             }
         )
     )
-    res = translate(request("피크 근무 P 11시~14시 추가하고 평일엔 피크 1명", "shop"), client)
+    res = translate_expression(request("피크 근무 P 11시~14시 추가하고 평일엔 피크 1명", "shop"), client)
     assert isinstance(res, TranslateOk)
     (change,) = res.config_changes
     assert change.action == "add" and change.shift.code == "P" and (change.shift.hours, change.shift.start, change.shift.end) == (3, "11:00", "14:00")
@@ -298,14 +298,14 @@ def test_config_change_with_dependent_rule():
 def test_config_change_only_is_ok():
     double = {"code": "AC", "name": "더블", "hours": 12, "parts": ["A", "C"]}
     client = FakeClient(ok({"config_changes": [{"action": "add", "shift": double}]}))
-    res = translate(request("A+C 더블 허용", "shop"), client)
+    res = translate_expression(request("A+C 더블 허용", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert res.constraints == [] and res.config_changes[0].shift.parts == ["A", "C"]
 
 
 def test_config_change_update_existing():
     client = FakeClient(ok({"config_changes": [{"action": "update", "shift": {"code": "C", "name": "마감", "hours": 10, "start": "13:00", "end": "23:00"}}]}))
-    res = translate(request("마감은 13시부터 23시까지 10시간", "shop"), client)
+    res = translate_expression(request("마감은 13시부터 23시까지 10시간", "shop"), client)
     shift = res.config_changes[0].shift
     assert (shift.hours, shift.start, shift.end) == (10, "13:00", "23:00")
 
@@ -328,7 +328,7 @@ def test_invalid_config_change_retry_then_clarify(change):
 def test_config_change_without_times_is_schema_error_and_retried():
     no_times = {"code": "P", "name": "피크", "hours": 3}
     client = FakeClient(ok({"config_changes": [{"action": "add", "shift": no_times}]}), ok({"config_changes": [{"action": "add", "shift": PEAK}]}))
-    res = translate(request("피크 근무 3시간 추가", "shop"), client)
+    res = translate_expression(request("피크 근무 3시간 추가", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert "시각" in last_user_text(client.calls[1])
     assert res.config_changes[0].shift.end == "14:00"
@@ -342,7 +342,7 @@ def test_config_change_over_code_limit_clarify():
 
 def test_pseudonymized_request_and_context():
     client = FakeClient(ok({"rules": [leave("e01", ["2026-11-15"], "e01 15일 휴가")]}))
-    translate(request("이영희 15일 휴가"), client)
+    translate_expression(request("이영희 15일 휴가"), client)
     call = client.calls[0]
     sent = json.dumps(call["messages"], ensure_ascii=False) + call["system"]
     for employee in EMPLOYEES:
@@ -359,7 +359,7 @@ def test_schema_violation_then_success():
     bad = rule({"per": "person_window", "window": 4}, cmp(n(C), "le", "많이"))
     good = rule({"per": "person_window", "window": 4}, cmp(n(C), "le", 3))
     client = FakeClient(ok({"rules": [bad]}), ok({"rules": [good]}))
-    res = translate(request("마감 3연속까지", "shop"), client)
+    res = translate_expression(request("마감 3연속까지", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert len(client.calls) == 2
     retry_msg = last_user_text(client.calls[1])
@@ -380,14 +380,14 @@ def test_schema_violation_then_success():
 def test_non_rule_output_retries_then_raises(output):
     client = FakeClient(*[ok(output)] * (1 + constants.LLM_MAX_RETRIES))
     with pytest.raises(LLMInvalidOutputError):
-        translate(request("이상한 규칙"), client)
+        translate_expression(request("이상한 규칙"), client)
     assert len(client.calls) == 1 + constants.LLM_MAX_RETRIES
 
 
 def test_no_tool_use_retries():
     min_off = rule({"per": "person"}, cmp(n({"in": ["O"]}), "ge", 8))
     client = FakeClient(ok(None, "end_turn"), ok({"rules": [min_off]}))
-    res = translate(request("한 달에 8일은 쉬게", "shop"), client)
+    res = translate_expression(request("한 달에 8일은 쉬게", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert len(client.calls) == 2
 
@@ -395,7 +395,7 @@ def test_no_tool_use_retries():
 def test_max_tokens_retries():
     min_off = rule({"per": "person"}, cmp(n({"in": ["O"]}), "ge", 8))
     client = FakeClient(ok({"rules": [min_off]}, "max_tokens"), ok({"rules": [min_off]}))
-    res = translate(request("한 달에 8일은 쉬게", "shop"), client)
+    res = translate_expression(request("한 달에 8일은 쉬게", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert len(client.calls) == 2
     assert "잘" in last_user_text(client.calls[1])  # 응답이 잘렸다는 안내
@@ -425,7 +425,7 @@ def test_unknown_code_then_fixed_with_config_change():
         ok({"rules": [r]}),
         ok({"rules": [r], "config_changes": [{"action": "add", "shift": PEAK}]}),
     )
-    res = translate(request("피크 근무 만들고 매일 1명", "shop"), client)
+    res = translate_expression(request("피크 근무 만들고 매일 1명", "shop"), client)
     assert isinstance(res, TranslateOk)
     assert [c.shift.code for c in res.config_changes] == ["P"]
 
@@ -460,7 +460,7 @@ def test_missing_value_ref_then_fixed():
     bad = rule({"per": "day"}, cmp(n(A), "ge", {"value": "min"}))
     good = staffing(A, 3)
     client = FakeClient(ok({"rules": [bad]}), ok({"rules": [good]}))
-    res = translate(request("오픈 3명", "shop"), client)
+    res = translate_expression(request("오픈 3명", "shop"), client)
     assert isinstance(res, TranslateOk) and res.constraints[0].values["min"].value == 3
 
 
@@ -504,7 +504,7 @@ def test_staffing_contradiction_ignores_any_and_when():
     # 또는의 한쪽, 조건(when)은 모순 검사에서 보지 않는다
     either = rule({"per": "day"}, {"any": [cmp(n(A), "ge", 9), cmp(n(C), "ge", 1)]})
     conditional = rule({"per": "day"}, cmp(n(C), "ge", 1), when=cmp(n(A), "ge", 9))
-    res = translate(request("이상하지만 가능", "shop"), FakeClient(ok({"rules": [either, conditional]})))
+    res = translate_expression(request("이상하지만 가능", "shop"), FakeClient(ok({"rules": [either, conditional]})))
     assert isinstance(res, TranslateOk)
 
 
@@ -522,7 +522,7 @@ def test_day_outside_cross_month_period_clarify():
 
 def test_out_of_range_day_then_fixed():
     client = FakeClient(ok({"rules": [leave("e02", ["2026-12-01"])]}), ok({"rules": [leave("e02", ["2026-11-30"])]}))
-    res = translate(request("박민수 말일 휴가"), client)
+    res = translate_expression(request("박민수 말일 휴가"), client)
     assert isinstance(res, TranslateOk)
     assert res.constraints[0].body.for_each.days.days == [30]
 
@@ -530,7 +530,7 @@ def test_out_of_range_day_then_fixed():
 def test_dates_become_period_day_indices_across_months():
     # 기간이 11/23부터면 12/1은 9번째 날이다(m01: 달력의 일을 인덱스로 착각하던 오류)
     client = FakeClient(ok({"rules": [leave("e03", ["2026-12-02", "2026-12-01", "2026-12-01"])]}))
-    res = translate(request("김민수 12월 1~2일 휴가", period=CROSS, holidays=[]), client)
+    res = translate_expression(request("김민수 12월 1~2일 휴가", period=CROSS, holidays=[]), client)
     assert isinstance(res, TranslateOk)
     assert res.constraints[0].body.for_each.days.days == [9, 10]
 
@@ -539,7 +539,7 @@ def test_dates_in_count_days_converted():
     # 세기(Count)의 days도 같은 셀렉터다
     left = n(A, who={"ids": ["e01"]}, days={"dates": ["2026-11-24"]})
     out = {"rules": [rule({"per": "period"}, cmp(left, "ge", 1))]}
-    res = translate(request("이영희 11/24 오픈", period=CROSS, holidays=[]), FakeClient(ok(out)))
+    res = translate_expression(request("이영희 11/24 오픈", period=CROSS, holidays=[]), FakeClient(ok(out)))
     assert isinstance(res, TranslateOk)
     assert res.constraints[0].body.then.left.days.days == [2]
 
@@ -548,7 +548,7 @@ def test_index_days_from_llm_retried():
     # 인덱스를 직접 쓰면 받지 않고 dates로 다시 쓰게 한다
     bad = {"rules": [rule({"per": "person", "people": {"ids": ["e01"]}, "days": {"days": [15]}}, cmp(n(NOT_OFF), "le", 0))]}
     client = FakeClient(ok(bad), ok({"rules": [leave("e01", ["2026-11-15"])]}))
-    res = translate(request("이영희 15일 휴가"), client)
+    res = translate_expression(request("이영희 15일 휴가"), client)
     assert isinstance(res, TranslateOk)
     assert res.constraints[0].body.for_each.days.days == [15]
     assert "dates" in last_user_text(client.calls[1])
@@ -556,7 +556,7 @@ def test_index_days_from_llm_retried():
 
 def test_invalid_date_retried():
     client = FakeClient(ok({"rules": [leave("e01", ["2026-11-31"])]}), ok({"rules": [leave("e01", ["2026-11-30"])]}))
-    res = translate(request("이영희 말일 휴가"), client)
+    res = translate_expression(request("이영희 말일 휴가"), client)
     assert isinstance(res, TranslateOk)
     assert "2026-11-31" in last_user_text(client.calls[1])
 
@@ -566,21 +566,21 @@ def test_invalid_date_retried():
 
 def test_clarification_question_restored():
     client = FakeClient(ok({"rules": [], "clarification_question": "e02와 e03 중 누구인가요?"}))
-    res = translate(request("민수 휴가"), client)
+    res = translate_expression(request("민수 휴가"), client)
     assert isinstance(res, TranslateClarify)
     assert res.question == "박민수와 김민수 중 누구인가요?"
 
 
 def test_unsupported_reason():
     client = FakeClient(ok({"rules": [], "unsupported_reason": "교육 시간처럼 근무보다 잘게 쪼갠 시간은 지원하지 않습니다"}))
-    res = translate(request("e01 3일 오후 2시간 교육"), client)
+    res = translate_expression(request("e01 3일 오후 2시간 교육"), client)
     assert isinstance(res, TranslateUnsupported)
     assert res.reason == "교육 시간처럼 근무보다 잘게 쪼갠 시간은 지원하지 않습니다"
 
 
 def test_empty_rules_clarify():
     client = FakeClient(ok({"rules": []}))
-    res = translate(request("잘 부탁해"), client)
+    res = translate_expression(request("잘 부탁해"), client)
     assert isinstance(res, TranslateClarify)
     assert "구체적" in res.question
 
@@ -738,7 +738,7 @@ def test_time_window_examples_count_shifts_covering_the_window(text, pieces):
 
 def test_time_window_rule_reaches_card():
     r = staffing({"in": ["A", "M"]}, 3)
-    res = translate(request("12시부터 15시까지 최소 3명", "shop"), FakeClient(ok({"rules": [r]})))
+    res = translate_expression(request("12시부터 15시까지 최소 3명", "shop"), FakeClient(ok({"rules": [r]})))
     assert isinstance(res, TranslateOk)
     assert res.constraints[0].body.then.left.shifts.in_ == ["A", "M"]
 
