@@ -69,6 +69,11 @@ REQUEST_TYPES = [
         bundle="request",
         title="휴가·고정·희망·기피",
         description="직원 한 명이 고른 날에 쉬거나 특정 근무조에 배정되거나 빠지길 요청해요. 휴가만 shift를 비우고 고정·희망·기피는 근무 코드를 적어요.",
+        pick_when="직원 한 명이 날짜·요일·주말로 고른 날에 쉬거나(휴가, 휴무 희망), 어떤 근무로 고정되거나, 어떤 근무를 희망·기피한다는 말이에요.",
+        not_when=[
+            ("personal_limit", "날을 고르지 않고 그 직원의 횟수·시간을 제한하거나 어떤 근무를 아예 빼요"),
+            ("clarify", "이번 요청이 아니라 평소 일할 수 있는 요일·시간을 말해요"),
+        ],
         examples=[
             ("e01 15~17일 휴가", {
                 "type": "cell_request", "source_text": "e01 15~17일 휴가", "employee": "e01", "kind": "leave",

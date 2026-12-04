@@ -1,9 +1,13 @@
+import json
+import re
 from dataclasses import replace
+from pathlib import Path
 from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
+from backend.domain.constants import OFF_CODE
 from backend.domain.models import DEFAULT_CONFIG, Period, Rule
 from backend.llm.translator import resolve_dates
 from backend.rule_types import REGISTRY, TypeContext, fill_defaults, to_rule_drafts
@@ -67,3 +71,58 @@ def test_fill_defaults_uses_context_without_mutating_slots(monkeypatch, context)
     assert fill_defaults(item, context).if_min == 30
     assert item.if_min is None
     assert fill_defaults(item.model_copy(update={"if_min": 2}), context).if_min == 2
+
+
+CRITERIA_ESCAPES = {"no_fit", "clarify"}
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _criteria_texts(entry):
+    return [entry.pick_when, *(signal for _, signal in entry.not_when)]
+
+
+@pytest.mark.parametrize("name", list(REGISTRY))
+def test_criteria_present_and_targets_valid(name):
+    entry = REGISTRY[name]
+    assert entry.pick_when.strip()
+    assert entry.not_when
+    for target, signal in entry.not_when:
+        assert signal.strip()
+        assert target != name
+        assert target in REGISTRY or target in CRITERIA_ESCAPES
+
+
+def test_criteria_neighbors_are_symmetric():
+    edges = {
+        (name, target)
+        for name, entry in REGISTRY.items()
+        for target, _ in entry.not_when
+        if target in REGISTRY
+    }
+    assert {(b, a) for a, b in edges} == edges
+
+
+def _shop_words() -> set[str]:
+    words: set[str] = set()
+    configs = [DEFAULT_CONFIG.model_dump()]
+    for path in ("lib/samples/shop-12.json", "eval/test-shop.json"):
+        shop = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        configs.append(shop["config"])
+        words |= {tag for employee in shop["employees"] for tag in employee["tags"]}
+    for config in configs:
+        for shift in config["shifts"]:
+            if shift["code"] != OFF_CODE:
+                words |= {shift["code"], shift["name"]}
+    return words
+
+
+
+@pytest.mark.parametrize("name", list(REGISTRY))
+def test_criteria_avoid_shop_words_and_sentences(name):
+    words = _shop_words()
+    for text in _criteria_texts(REGISTRY[name]):
+        for word in words:
+            assert not re.search(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", text), (word, text)
+        assert "“" not in text and "”" not in text
+        for quoted in re.findall(r'"([^"]*)"', text):
+            assert len(quoted) <= 12, quoted

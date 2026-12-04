@@ -99,6 +99,14 @@ DAILY_TYPES = [
         bundle="daily",
         title="근무조 인원",
         description="날마다 지정한 근무조에 필요한 인원을 정해요. 숫자만 말하면 min, 딱 그 인원이라고 하면 exact를 쓰고, 직급을 지정하면 who에 넣어요.",
+        pick_when='날마다 어떤 근무조(또는 출근 전체)에 사람이 몇 명 있어야 하는지 말해요. "같은 날", "매일", "그날"처럼 하루를 단위로 사람 수를 세요. "다 쉬면 안 돼요"처럼 거꾸로 말해도 그날 사람 수에 대한 말이면 여기예요.',
+        not_when=[
+            ("time_window_staffing", "근무조 대신 시작·끝 시각으로 말해요"),
+            ("conditional_staffing", "누가 어떤 근무에 들어간 날에만 필요한 인원이에요"),
+            ("personal_limit", '"몇 명"이 아니라 사람마다 "몇 번·몇 시간"이에요'),
+            ("next_day", '어떤 근무를 한 사람의 그 뒤의 날을 막아요. "금지"가 있어도 사람 수를 세지 않으면 여기가 아니에요'),
+            ("no_fit", "두 무리의 사람 수를 서로 비교해요(어느 쪽이 더 많거나 적게)"),
+        ],
         examples=[
             ("평일 오픈 1~2명", {
                 "type": "staffing", "source_text": "평일 오픈 1~2명",
@@ -122,6 +130,11 @@ DAILY_TYPES = [
         bundle="daily",
         title="시간대 인원",
         description="시작과 끝이 명시된 시간대에 필요한 인원을 정해요. start와 end는 HH:MM으로 적고, 직급을 지정하면 who에 넣어요.",
+        pick_when="근무 코드 대신 시작·끝 시각으로 시간대를 정하고, 그 시간에 필요한 인원을 말해요.",
+        not_when=[
+            ("staffing", "근무조 이름으로 인원을 말해요(그 근무조의 시각과 같아도)"),
+            ("clarify", "시각 없이 이름으로만 시간대를 말해요"),
+        ],
         examples=[
             (sentence, {
                 "type": "time_window_staffing", "source_text": sentence,
@@ -142,6 +155,12 @@ DAILY_TYPES = [
         bundle="daily",
         title="조건부 함께 배치",
         description="어떤 직원이 특정 근무조에 배정된 날 함께 필요한 인원을 정해요. 조건의 인원이 명시됐을 때만 if_min을 채워요.",
+        pick_when='어떤 무리가 어떤 근무에 들어간 날을 조건으로, 같은 날 함께 있어야 할 인원을 말해요. "~면 ~도"의 모양이에요.',
+        not_when=[
+            ("staffing", "조건 없이 늘 필요한 인원이에요"),
+            ("pair", "특정 직원 두 명을 같이 또는 따로 배정하라는 말이에요"),
+            ("next_day", "조건은 앞 근무이고 요구는 그 뒤의 날에 대한 것이에요"),
+        ],
         examples=[
             ("신입이 마감이면 리더도 마감에 1명", {
                 "type": "conditional_staffing", "source_text": "신입이 마감이면 리더도 마감에 1명",

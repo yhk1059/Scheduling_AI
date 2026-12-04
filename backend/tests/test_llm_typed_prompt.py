@@ -58,3 +58,16 @@ def test_typed_example_texts_match_registry():
     assert TYPED_EXAMPLE_TEXTS == [
         sentence for entry in REGISTRY.values() for sentence, _ in entry.examples
     ]
+
+
+@pytest.mark.parametrize("name", REGISTRY)
+def test_typed_system_puts_criteria_before_examples(name):
+    entry = REGISTRY[name]
+    start = TYPED_SYSTEM.index(f"(`{name}`)")
+    pick = TYPED_SYSTEM.index(f"고르는 때: {entry.pick_when}", start)
+    first_example = TYPED_SYSTEM.index(f"“{entry.examples[0][0]}”", start)
+    assert start < pick < TYPED_SYSTEM.index(f"하는 일: {entry.description}", start) < first_example
+    for target, signal in entry.not_when:
+        label = {"no_fit": "(no_fit)", "clarify": "(clarification_question)"}.get(target, f"`{target}`")
+        line = next(row for row in TYPED_SYSTEM[pick:first_example].splitlines() if row.startswith(f"- {signal} → "))
+        assert label in line

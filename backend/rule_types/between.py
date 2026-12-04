@@ -69,6 +69,11 @@ BETWEEN_TYPES = [
         bundle="between",
         title="두 사람 같이·따로",
         description="서로 다른 직원 두 명의 가명 id를 a와 b에 적어요. 같은 날 함께 배정하려면 together, 배정이 겹치지 않게 하려면 apart를 써요. 근무조를 말했을 때만 shifts를 채워요.",
+        pick_when="서로 다른 직원 두 명을 짚어, 같은 날 같이 하거나 같이 하지 않게(둘 다 쉬지 않게도 포함) 하라는 말이에요.",
+        not_when=[
+            ("conditional_staffing", "특정 직원이 아니라 무리를 조건으로 함께 있어야 할 인원이에요"),
+            ("balance", "여러 사람 사이의 횟수·시간 차이를 줄이라는 말이에요"),
+        ],
         examples=[
             ("e01과 e02는 같은 날 마감 금지", {
                 "type": "pair", "source_text": "e01과 e02는 같은 날 마감 금지",
@@ -92,6 +97,13 @@ BETWEEN_TYPES = [
         bundle="between",
         title="고르게 돌리기",
         description="고른 직원 사이의 근무 횟수나 시간 차이를 줄여요. 최근 4주를 포함하거나 이번 근무표만 보라고 명시할 때 with_history를 채워요. 반드시 지킬 허용 차이를 말하면 max_gap에 적어요.",
+        pick_when='직원들 사이의 차이를 줄이라는 말이에요. "고르게", "공평하게", "돌아가며", "골고루" 같은 말이 신호예요.',
+        not_when=[
+            ("personal_limit", "한 사람의 절대 한도(몇 번까지, 몇 시간 이하)예요"),
+            ("consecutive", "한 사람이 이어서 하는 것을 막는 말이에요"),
+            ("pair", "특정 직원 두 명을 같이·따로 배정하라는 말이에요"),
+            ("clarify", '무엇을 맞출지 없이 "적당히", "알아서"만 말해요'),
+        ],
         examples=[
             ("마감은 고르게", {
                 "type": "balance", "source_text": "마감은 고르게", "shifts": {"in": ["C"]},

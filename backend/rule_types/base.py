@@ -72,6 +72,8 @@ class RuleType:
     bundle: Bundle
     title: str
     description: str
+    pick_when: str
+    not_when: list[tuple[str, str]]  # (이웃 종류 이름 | "no_fit" | "clarify", 그쪽으로 보내는 신호)
     examples: list[tuple[str, dict]]
     model: type[SlotBase]
     defaults: dict[str, Any]

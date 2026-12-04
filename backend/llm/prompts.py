@@ -27,7 +27,7 @@ from backend.domain.models import (
     Value,
     ValueName,
 )
-from backend.rule_types import REGISTRY
+from backend.rule_types import REGISTRY, RuleType
 
 _STRICT = ConfigDict(extra="forbid")
 
@@ -471,6 +471,17 @@ TYPED_EXAMPLE_TEXTS: list[str] = [
 ]
 
 
+_ESCAPE_LABELS = {"no_fit": "맞는 종류 없음(no_fit)", "clarify": "되묻기(clarification_question)"}
+
+
+def _type_card(entry: RuleType) -> str:
+    """고르는 때와 이웃 종류를 설명·예문보다 먼저 보여 준다."""
+    lines = [f"#### {entry.title} (`{entry.name}`)", f"고르는 때: {entry.pick_when}", "다른 종류로:"]
+    lines += [f"- {signal} → {_ESCAPE_LABELS.get(target, f'`{target}`')}" for target, signal in entry.not_when]
+    lines += [f"하는 일: {entry.description}", _examples(entry.examples)]
+    return "\n".join(lines)
+
+
 def _typed_catalog() -> str:
     bundle_titles = {
         "daily": "하루 인원",
@@ -480,7 +491,7 @@ def _typed_catalog() -> str:
     }
     bundles = {bundle: [f"### {title}"] for bundle, title in bundle_titles.items()}
     for entry in REGISTRY.values():
-        bundles[entry.bundle].append(f"#### {entry.title} (`{entry.name}`)\n{entry.description}\n{_examples(entry.examples)}")
+        bundles[entry.bundle].append(_type_card(entry))
     return "\n\n".join(section for entries in bundles.values() for section in entries)
 
 
@@ -490,6 +501,8 @@ TYPED_SYSTEM = f"""\
 
 ## 규칙 종류
 규칙마다 items에 type과 그 종류의 칸을 적는다. 날짜가 있는 예문은 기간이 2026년 11월일 때다.
+종류는 '고르는 때'로 고르고, 둘 이상이 맞아 보이면 '다른 종류로'의 신호로 가른다.
+칸을 채운 뒤 그 결과가 문장이 막거나 요구하는 것을 그대로 담는지 확인한다. '최소 0회'처럼 아무것도 막지 않으면 종류를 잘못 고른 것이다.
 {_typed_catalog()}
 
 ## 근무 코드
