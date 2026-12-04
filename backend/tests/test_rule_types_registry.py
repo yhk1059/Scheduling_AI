@@ -15,6 +15,20 @@ def context():
     return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [])
 
 
+def test_registry_names_and_bundles():
+    assert {name: entry.bundle for name, entry in REGISTRY.items()} == {
+        "staffing": "daily",
+        "time_window_staffing": "daily",
+        "conditional_staffing": "daily",
+        "personal_limit": "person",
+        "consecutive": "person",
+        "next_day": "person",
+        "cell_request": "request",
+        "pair": "between",
+        "balance": "between",
+    }
+
+
 @pytest.mark.parametrize("name", list(REGISTRY))
 def test_registry_examples(name, context):
     entry = REGISTRY[name]
