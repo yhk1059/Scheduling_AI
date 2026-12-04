@@ -2,5 +2,7 @@
 
 from .base import RuleType
 from .daily import DAILY_TYPES
+from .person import PERSON_TYPES
+from .request import REQUEST_TYPES
 
-REGISTRY: dict[str, RuleType] = {entry.name: entry for entry in DAILY_TYPES}
+REGISTRY: dict[str, RuleType] = {entry.name: entry for entry in (*DAILY_TYPES, *PERSON_TYPES, *REQUEST_TYPES)}
