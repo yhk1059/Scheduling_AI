@@ -20,10 +20,10 @@ import {
   toScheduleRequest,
   useAppStore,
 } from "@/lib/store";
-import type { ConstraintSpec } from "@/lib/types.gen";
+import type { ConstraintSpec, TranslateRequest } from "@/lib/types.gen";
 
 import { LOGIN_ERROR } from "./Account";
-import ConstraintCard, { ShiftChangeCardView, StaffPreferenceCard } from "./ConstraintCard";
+import ConstraintCard, { HardnessToggle, ShiftChangeCardView, StaffPreferenceCard } from "./ConstraintCard";
 import { useStartOwnShop } from "./Demo";
 import { ui } from "./ui";
 import { Mark } from "./Wordmark";
@@ -98,9 +98,10 @@ export default function RulesStep({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const wide = useWide();
   const [text, setText] = useState("");
+  const [hardness, setHardness] = useState<TranslateRequest["hardness"]>("hard");
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const [failure, setFailure] = useState<{ message: string; text: string } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; text: string; hardness: TranslateRequest["hardness"] } | null>(null);
 
   if (!shop || (scope === "period" && !period)) return null;
   const pending = scope === "shop" ? shop.pendingRules : period!.pendingRequests;
@@ -213,7 +214,7 @@ export default function RulesStep({
     setText("");
   };
 
-  const run = async (input: string) => {
+  const run = async (input: string, inputHardness: TranslateRequest["hardness"]) => {
     if (demo) return runDemo(input);
     setLoading(true);
     setNotice(null);
@@ -230,6 +231,7 @@ export default function RulesStep({
       const res = await translate({
         text: input,
         scope,
+        hardness: inputHardness,
         context: { config: shop.config, employees, period: range, holidays, today: today() },
       });
       if (res.status === "ok") {
@@ -245,7 +247,7 @@ export default function RulesStep({
       }
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("INTERNAL", String(e));
-      setFailure({ message: errorMessage(err), text: input });
+      setFailure({ message: errorMessage(err), text: input, hardness: inputHardness });
     } finally {
       setLoading(false);
     }
@@ -265,11 +267,16 @@ export default function RulesStep({
           {demoShop ? "체험에서는 아래 예시 문장을 눌러 [규칙 만들기]를 해 보세요. 카드는 [적용]을 눌러야 반영돼요." : copy.description}
         </p>
       </div>
+      {!demoShop && (
+        <div>
+          <HardnessToggle label="강도" value={hardness} disabled={loading} onChange={setHardness} />
+        </div>
+      )}
       <form
         className={`${ui.bar} ${tooLong ? "border-error!" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!loading && !tooLong && text.trim() !== "") void run(text.trim());
+          if (!loading && !tooLong && text.trim() !== "") void run(text.trim(), hardness);
         }}
       >
         <Mark size={18} />
@@ -277,6 +284,7 @@ export default function RulesStep({
           <span className="sr-only">{copy.title} 입력</span>
           <input
             value={text}
+            disabled={loading}
             onChange={(e) => setText(e.target.value)}
             placeholder={copy.placeholder}
             aria-invalid={tooLong || undefined}
@@ -292,7 +300,7 @@ export default function RulesStep({
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={ui.help}>예시</span>
           {examples.map((ex) => (
-            <button key={ex} type="button" onClick={() => setText(ex)} className={ui.chip}>
+            <button key={ex} type="button" disabled={loading} onClick={() => setText(ex)} className={`${ui.chip} disabled:cursor-not-allowed`}>
               {ex}
             </button>
           ))}
@@ -301,7 +309,7 @@ export default function RulesStep({
       {failure && (
         <div role="alert" className="flex items-center gap-2 text-sm text-error">
           {failure.message}
-          <button type="button" disabled={loading} onClick={() => void run(failure.text)} className={ui.textSm}>
+          <button type="button" disabled={loading} onClick={() => void run(failure.text, failure.hardness)} className={ui.textSm}>
             다시 시도
           </button>
         </div>

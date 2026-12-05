@@ -208,12 +208,24 @@ function Reading({ sentence, dim = false, children }: { sentence: ReactNode; dim
   );
 }
 
-function HardnessToggle({ value, disabled, onChange }: { value: Hardness; disabled: boolean; onChange: (h: Hardness) => void }) {
+export function HardnessToggle({
+  value,
+  disabled,
+  onChange,
+  label = "반드시/가능하면",
+  title,
+}: {
+  value: Hardness;
+  disabled: boolean;
+  onChange: (h: Hardness) => void;
+  label?: string;
+  title?: string;
+}) {
   return (
     <div
       role="group"
-      aria-label="반드시/가능하면"
-      title={disabled ? "휴가와 고정 근무는 항상 반드시예요" : undefined}
+      aria-label={label}
+      title={title}
       className="inline-flex overflow-hidden rounded-md border border-line-strong"
     >
       {(["hard", "soft"] as const).map((h) => (
@@ -223,7 +235,7 @@ function HardnessToggle({ value, disabled, onChange }: { value: Hardness; disabl
           disabled={disabled}
           aria-pressed={value === h}
           onClick={() => onChange(h)}
-          className="h-7 bg-white px-3 text-xs font-medium text-muted disabled:cursor-not-allowed aria-pressed:bg-ink aria-pressed:text-white"
+          className="h-7 bg-white px-3 text-xs font-medium text-muted focus-visible:-outline-offset-2 disabled:cursor-not-allowed aria-pressed:bg-ink aria-pressed:text-white"
         >
           {hardnessLabel(h)}
         </button>
@@ -393,6 +405,7 @@ export default function ConstraintCard({
   // 폼으로 만든 필요 인원은 해석 문장, 원문 하나가 카드 여럿이면 원문과 해석 문장으로 가리킨다
   const conflictName = conflict && ruleQuote(conflict, shop.rules, config, employees, range);
   const hardness: Hardness = alwaysHard(card) ? "hard" : (card.hardness ?? (isBalance ? "soft" : "hard"));
+  const hardnessDisabled = readOnly || alwaysHard(card);
 
   const save = () => {
     if (!draft) return;
@@ -426,7 +439,8 @@ export default function ConstraintCard({
             )}
             <HardnessToggle
               value={hardness}
-              disabled={readOnly || alwaysHard(card)}
+              disabled={hardnessDisabled}
+              title={hardnessDisabled ? "휴가와 고정 근무는 항상 반드시예요" : undefined}
               onChange={(hardness) => updateCard(card.id, { hardness })}
             />
           </div>

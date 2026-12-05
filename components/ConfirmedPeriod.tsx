@@ -17,10 +17,11 @@ import {
   toScheduleRequest,
   useAppStore,
 } from "@/lib/store";
+import type { TranslateRequest } from "@/lib/types.gen";
 import { josa, scheduleName } from "@/lib/wording";
 
 import { takeConfirmedEntry } from "./confirmedEntry";
-import ConstraintCard from "./ConstraintCard";
+import ConstraintCard, { HardnessToggle } from "./ConstraintCard";
 import { Spinner, today } from "./RulesStep";
 import { StepBar } from "./Stepper";
 import { downloadCsv, InlineLock, ScheduleBody, toMessage, ToastAlert, useSolve, WEEKDAYS } from "./ScheduleStep";
@@ -80,11 +81,11 @@ export default function ConfirmedPeriod() {
   const draftShown = !ended && unconfirmed;
   const diff = unconfirmed && result && lastVersion ? diffAssignments(lastVersion.assignments, result.assignments) : [];
 
-  const translateChange = async (input: string): Promise<string | null> => {
+  const translateChange = async (input: string, hardness: TranslateRequest["hardness"]): Promise<string | null> => {
     setTranslating(true);
     sv.setToast(null);
     try {
-      const res = await translate({ text: input, scope: "period", context: { config: shop.config, employees, period: range, holidays, today: today() } });
+      const res = await translate({ text: input, scope: "period", hardness, context: { config: shop.config, employees, period: range, holidays, today: today() } });
       if (res.status === "ok") {
         addPendingRequests(periodId, res.constraints, res.examples);
         setChangeIds((ids) => [...ids, ...res.constraints.map((c) => c.id)]);
@@ -92,7 +93,7 @@ export default function ConfirmedPeriod() {
       }
       return res.status === "clarify" ? res.question : `아직 지원하지 않는 요청이에요: ${res.reason}`;
     } catch (e) {
-      sv.setToast({ message: toMessage(e), retry: () => void translateChange(input) });
+      sv.setToast({ message: toMessage(e), retry: () => void translateChange(input, hardness) });
       return null;
     } finally {
       setTranslating(false);
@@ -323,16 +324,17 @@ function ChangeBar({
   inputRef: React.RefObject<HTMLInputElement | null>;
   busy: boolean;
   translating: boolean;
-  onSubmit: (text: string) => Promise<string | null>;
+  onSubmit: (text: string, hardness: TranslateRequest["hardness"]) => Promise<string | null>;
 }) {
   const [text, setText] = useState("");
+  const [hardness, setHardness] = useState<TranslateRequest["hardness"]>("hard");
   const [notice, setNotice] = useState<string | null>(null);
   const tooLong = text.length > MAX_TEXT_CHARS;
 
   const submit = async () => {
     setNotice(null);
     const input = text.trim();
-    const question = await onSubmit(input);
+    const question = await onSubmit(input, hardness);
     if (question) setNotice(question);
     else setText((t) => (t.trim() === input ? "" : t));
   };
@@ -345,6 +347,9 @@ function ChangeBar({
           확정한 뒤 생긴 병가·휴가를 적으면, 확정 근무표에서 최소한으로 바꿔 다시 만들어요. 이미 지난 날은 건드리지 않아요.
         </p>
       </div>
+      <div>
+        <HardnessToggle label="강도" value={hardness} disabled={translating} onChange={setHardness} />
+      </div>
       <form
         className={`${ui.bar} ${tooLong ? "border-error!" : ""}`}
         onSubmit={(e) => {
@@ -356,6 +361,7 @@ function ChangeBar({
         <input
           ref={inputRef}
           value={text}
+          disabled={translating}
           onChange={(e) => setText(e.target.value)}
           placeholder="예: 최지훈 이번 주 병가"
           aria-label="변경 입력"

@@ -282,6 +282,7 @@ export interface SolveTimeout {
 export interface TranslateRequest {
   text: string;
   scope: "shop" | "period";
+  hardness: "hard" | "soft";
   context: TranslateContext;
   input_version: number;
 }
