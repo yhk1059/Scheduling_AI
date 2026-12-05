@@ -32,12 +32,13 @@ export function Eyebrow({ children }: { children: string }) {
   );
 }
 
-export function SectionHead({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
+/** wide: 설명을 데스크톱에서 한 줄로 편다(640px 제한을 푼다). */
+export function SectionHead({ eyebrow, title, wide = false, children }: { eyebrow: string; title: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
       <Eyebrow>{eyebrow}</Eyebrow>
       <h2 className={sectionTitle}>{title}</h2>
-      <p className={lead}>{children}</p>
+      <p className={`${lead} ${wide ? "lg:max-w-none" : ""}`}>{children}</p>
     </div>
   );
 }

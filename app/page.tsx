@@ -1,125 +1,92 @@
-import { Fragment } from "react";
-
 import Link from "next/link";
 
 import DemoVideoButton from "@/components/DemoVideo";
-import { ChangeFragment, HeroShowcase, PlayOnView } from "@/components/HeroSequence";
+import { ChangeFragment, HeroShowcase } from "@/components/HeroSequence";
 import { LandingFooter, SectionHead, body, container, section } from "@/components/landing";
 import { ui } from "@/components/ui";
 import { Mark } from "@/components/Wordmark";
 import { PRODUCT_NAME } from "@/lib/product";
 
-// 문제 장면: 손으로 짠 엑셀 근무표. 토요일 칸을 고치면(주황 1) 다음 날 칸이 깨진다(빨강 2). 색은 앱 근무표와 같다(휴무는 앱처럼 바탕색, 글자만 남긴다).
-type Shift = "오픈" | "미들" | "마감" | "휴";
-const SHIFT_CLASS: Record<Shift, string> = {
-  오픈: "bg-shift-0 text-shift-0-ink",
-  미들: "bg-shift-2 text-shift-2-ink",
-  마감: "bg-shift-4 text-shift-4-ink",
-  휴: "bg-page text-muted",
-};
-const SHEET_DAYS = ["2 월", "3 화", "4 수", "5 목", "6 금", "7 토", "8 일"];
-const SHEET_ROWS: { name: string; cells: Shift[] }[] = [
-  { name: "김서연", cells: ["오픈", "미들", "마감", "휴", "오픈", "마감", "미들"] },
-  { name: "박민수", cells: ["미들", "휴", "오픈", "미들", "마감", "휴", "오픈"] },
-  { name: "이준호", cells: ["마감", "오픈", "휴", "마감", "미들", "휴", "마감"] },
-  { name: "최지훈", cells: ["휴", "마감", "마감", "휴", "오픈", "오픈", "휴"] },
-];
-// 고치는 칸(박민수 · 토)과 그 때문에 깨지는 칸(박민수 · 일)
-const FIX = { row: 1, day: 5 };
-const SHEET_CELL = "flex h-10 items-center justify-center border-r border-b border-line-strong text-xs lg:h-11 lg:text-sm";
-
-/** 번호 동그라미. 주황은 고친 곳, 빨강은 깨진 곳. */
-function Num({ n, className = "" }: { n: 1 | 2; className?: string }) {
-  return (
-    <span className={`inline-flex size-[22px] items-center justify-center rounded-full font-mono text-xs font-medium ${n === 1 ? "bg-changed text-changed-ink" : "bg-error text-white"} ${className}`}>
-      {n}
-    </span>
-  );
-}
-
-function HandSheet() {
-  return (
-    <div
-      role="img"
-      aria-label="손으로 짠 엑셀 근무표. 토요일 마감 칸을 채우자 다음 날 오픈 칸이 규칙에 어긋난다."
-      className="problem-sheet grid grid-cols-[72px_repeat(7,minmax(0,1fr))] border-t border-l border-line-strong bg-white lg:grid-cols-[80px_repeat(7,minmax(0,1fr))]"
-    >
-      <span className={`${SHEET_CELL} h-8! justify-start truncate bg-soft pl-2.5 font-mono text-[11px] text-muted lg:h-9! lg:text-xs`}>11월.xlsx</span>
-      {SHEET_DAYS.map((d) => (
-        <span key={d} className={`${SHEET_CELL} h-8! bg-soft font-mono text-[11px] text-muted lg:h-9! lg:text-xs`}>
-          {d}
-        </span>
-      ))}
-      {SHEET_ROWS.map((r, ri) => (
-        <Fragment key={r.name}>
-          <span className={`${SHEET_CELL} justify-start pl-2.5 text-ink`}>{r.name}</span>
-          {r.cells.map((c, di) => {
-            const fix = ri === FIX.row && di === FIX.day;
-            const broken = ri === FIX.row && di === FIX.day + 1;
-            return (
-              <span key={di} className={`relative ${SHEET_CELL} ${SHIFT_CLASS[c]}`}>
-                {c}
-                {fix && (
-                  <span className={`problem-fix absolute inset-0 flex items-center justify-center gap-1 shadow-[inset_0_0_0_3px_var(--color-changed)] ${SHIFT_CLASS.마감}`}>
-                    <span className="text-disabled line-through max-lg:hidden">휴</span>
-                    <span className="font-medium">마감</span>
-                    <Num n={1} className="absolute -top-2.5 -right-2.5 ring-2 ring-white" />
-                  </span>
-                )}
-                {broken && (
-                  <span className="problem-break absolute inset-0 shadow-[inset_0_0_0_3px_var(--color-error)]">
-                    <Num n={2} className="absolute -top-2.5 -right-2.5 ring-2 ring-white" />
-                  </span>
-                )}
-              </span>
-            );
-          })}
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-/** 문제 쪽 말풍선. 매니저와 직원의 말, 그 아래 이 서비스에서 달라지는 점 한 줄. */
-const CHAT: { who: "매니저" | "직원"; time: string; text: string; answer: string }[] = [
-  {
-    who: "매니저",
-    time: "일요일 23:10",
-    text: "토요일 마감 채우니까 이번엔 연속 6일이 됐어요… 다시 처음부터.",
-    answer: "조건을 모두 지키는 근무표를 한 번에 찾아 줘요.",
-  },
-  {
-    who: "매니저",
-    time: "월요일 00:40",
-    text: "이 조건으로 되긴 되는 거예요? 어디부터 바꿔야 하지.",
-    answer: "안 되면 안 된다고, 무엇을 바꾸면 되는지 알려 줘요.",
-  },
+// 01: 매니저·직원의 말(왼쪽)과 이 서비스에서 달라지는 점(오른쪽)을 한 줄씩 짝짓는다. 왼쪽 면은 줄마다 어두워진다.
+const PAINS = [
   {
     who: "직원",
-    time: "월요일 08:12",
-    text: "아까 말한 시간 바뀌었어요! 그리고 마감 다음 날 오픈은 안 되는 거 맞죠?",
-    answer: "직원이 링크에서 직접 고쳐요. 규칙은 한 번만 적어 두면 돼요.",
+    messages: ["점장님, 다음 주 화요일 저녁은 안 돼요! 아까 말한 거 바뀌었어요."],
+    title: "가능 시간은 직원이 직접 칠해요",
+    body: "단체 대화방에 링크 하나만 올리세요. 메신저를 보며 옮겨 적지 않아도 돼요.",
   },
+  {
+    who: "매니저",
+    messages: ["토요일 마감 채웠더니 민수 씨가 일요일 오픈이네… 이거 바꾸면 또 어디가 비고."],
+    title: "말로 적은 조건을 모두 지켜서 짜요",
+    body: "“마감 다음 날 오픈은 안 돼요”처럼 한 번 적어 두면, 칸을 고칠 때마다 다시 따질 필요가 없어요.",
+  },
+  {
+    who: "매니저",
+    messages: ["이 인원으로 되긴 되는 거야?", "어디부터 바꿔야 하지…"],
+    title: "안 되면 무엇을 바꿀지 알려 줘요",
+    body: "어느 조건끼리 부딪히는지와, 바꾸면 되는 값을 함께 보여 줘요.",
+  },
+] as const;
+// 줄마다 왼쪽 면 바탕과 이름 글자색. 데스크톱에서는 세 면이 이어진 한 기둥이 된다.
+const PAIN_TONE = [
+  { panel: "bg-soft lg:rounded-b-none", meta: "text-muted" },
+  { panel: "bg-body lg:rounded-none", meta: "text-line-strong" },
+  { panel: "bg-ink lg:rounded-t-none", meta: "text-disabled" },
 ];
+const PAIN_COLS = "lg:grid-cols-[minmax(0,1.15fr)_44px_minmax(0,1fr)] lg:gap-x-6";
 
-function ChatPanel() {
+function PainRows() {
   return (
-    <div className="flex flex-col gap-5 rounded-xl bg-soft p-5 lg:p-6">
-      {CHAT.map((m) => (
-        <div key={m.time} className="flex flex-col gap-2">
-          <span className="flex items-center gap-2 text-xs text-muted">
-            <span aria-hidden="true" className={`inline-flex size-6 items-center justify-center rounded-full text-[11px] font-semibold ${m.who === "매니저" ? "bg-accent text-white" : "bg-ink text-white"}`}>
-              {m.who[0]}
+    <div className="flex flex-col">
+      <div className={`grid pb-4 text-[13px] font-semibold max-lg:hidden ${PAIN_COLS}`}>
+        <span className="pl-8 text-muted">지금은</span>
+        <span />
+        <span className="text-accent">{PRODUCT_NAME}에서는</span>
+      </div>
+      <ol className="grid gap-8 lg:auto-rows-fr lg:gap-0">
+        {PAINS.map((p, i) => (
+          <li key={p.title} className={`grid grid-cols-1 gap-3 lg:gap-y-0 ${PAIN_COLS}`}>
+            <div className={`flex items-center rounded-3xl p-5 lg:p-8 ${PAIN_TONE[i].panel}`}>
+              <div className="flex flex-col items-start gap-1.5">
+                <span className={`mb-0.5 flex items-center gap-2 text-xs ${PAIN_TONE[i].meta}`}>
+                  <span aria-hidden="true" className={`inline-flex size-6 items-center justify-center rounded-full text-[11px] font-semibold text-white ${p.who === "매니저" ? "bg-accent" : "bg-ink"}`}>
+                    {p.who[0]}
+                  </span>
+                  {p.who}
+                </span>
+                {p.messages.map((m, j) => (
+                  <p key={m} className={`rounded-[14px] bg-white px-[15px] py-[11px] text-[15px] leading-[1.55] text-ink ${j === 0 ? "rounded-tl-[3px]" : ""}`}>
+                    {m}
+                  </p>
+                ))}
+              </div>
+            </div>
+            <span aria-hidden="true" className="flex items-center justify-center">
+              <span className="inline-flex size-11 items-center justify-center rounded-full bg-accent text-white">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="max-lg:rotate-90">
+                  <path d="M3 10h13" />
+                  <path d="M11 5l5 5-5 5" />
+                </svg>
+              </span>
             </span>
-            {m.who} · {m.time.split(" ")[0]} <span className="font-mono">{m.time.split(" ")[1]}</span>
-          </span>
-          <p className="self-start rounded-xl rounded-tl-[3px] border border-line bg-white px-3.5 py-2.5 text-[15px] leading-[1.55] text-ink">{m.text}</p>
-          <div className="flex flex-col gap-1.5 rounded-lg bg-accent-soft px-3 py-2.5">
-            <span className="text-xs font-semibold text-accent">{PRODUCT_NAME}에서는</span>
-            <span className="text-sm leading-[22px] text-ink">{m.answer}</span>
-          </div>
-        </div>
-      ))}
+            <div className="flex lg:py-2.5">
+              <div className="flex flex-1 items-center gap-4 rounded-[20px] border border-line bg-white p-5 lg:px-7 lg:py-6">
+                <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 8.5l3 3 7-7" />
+                  </svg>
+                </span>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-semibold text-accent lg:hidden">{PRODUCT_NAME}에서는</span>
+                  <h3 className="text-[19px] leading-[1.4] font-bold tracking-[-0.02em] text-ink">{p.title}</h3>
+                  <p className={body}>{p.body}</p>
+                </div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -244,24 +211,10 @@ export default function Home() {
 
         <section id="problem" className={section}>
           <div className={`${container} flex flex-col gap-12`}>
-            <SectionHead eyebrow="01 · 이런 적 있죠?" title="메신저와 엑셀, 머릿속 규칙으로 짜고 있어요">
-              직원 말은 메신저에, 규칙은 머릿속에, 근무표는 엑셀에 있어요. 한 칸을 고치면 다른 칸이 깨지고, 다 지키는 표가 있는지는 끝까지 알 수 없어요.
+            <SectionHead eyebrow="01 · 이런 적 있죠?" title="한 칸 고치면 다른 칸이 깨져요" wide>
+              가능 시간은 메신저에, 규칙은 머릿속에, 근무표는 엑셀에 흩어져 있어서 다 지키는 표가 있는지도 알 수 없어요.
             </SectionHead>
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-12">
-              <div className="flex flex-col gap-4">
-                <PlayOnView>
-                  <HandSheet />
-                </PlayOnView>
-                <p className="text-base leading-[1.7] text-body">
-                  <Num n={1} className="mr-1.5 align-[-5px]" />
-                  토요일 마감이 모자라 박민수를 넣었더니
-                  <Num n={2} className="mr-1.5 ml-2 align-[-5px]" />
-                  다음 날 오픈 규칙이 깨져요. 그걸 고치면 연속 근무가 늘어나요. 칸이 서로 묶여 있어서 끝이 없어요.
-                </p>
-                <p className={ui.help}>오픈 · 미들 · 마감 색은 앱의 근무표와 같아요.</p>
-              </div>
-              <ChatPanel />
-            </div>
+            <PainRows />
           </div>
         </section>
 

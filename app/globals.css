@@ -115,39 +115,6 @@ body {
   animation: hero-rise 240ms ease-out 5.3s backwards;
 }
 
-/* 랜딩 문제 장면. 화면에 들어오면 한 번만 토요일 칸을 고치고(1), 그 뒤 다음 날 칸이 깨진다(2).
-   들어오기 전에는 멈춰 두고(.problem-play가 붙으면 재생), 끝나면 끝 상태에 머문다. */
-@keyframes problem-fix {
-  0%,
-  30% {
-    opacity: 0;
-  }
-  34%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes problem-break {
-  0%,
-  55% {
-    opacity: 0;
-  }
-  59%,
-  100% {
-    opacity: 1;
-  }
-}
-.problem-fix {
-  animation: problem-fix 6s ease-out both paused;
-}
-.problem-break {
-  animation: problem-break 6s ease-out both paused;
-}
-.problem-play .problem-fix,
-.problem-play .problem-break {
-  animation-play-state: running;
-}
-
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01ms !important;
@@ -155,8 +122,7 @@ body {
   }
   /* 지연까지 없애 끝 상태를 바로 보인다 */
   .hero-seq,
-  .hero-seq *,
-  .problem-sheet * {
+  .hero-seq * {
     animation: none !important;
   }
 }
