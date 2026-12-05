@@ -47,6 +47,15 @@ def test_typed_tool_schema():
     assert '"priority"' not in serialized
 
 
+def test_typed_system_leaves_hardness_and_priority_to_the_system():
+    assert "hardness" not in TYPED_SYSTEM
+    assert "priority" not in TYPED_SYSTEM
+    assert (
+        '강도(반드시/가능하면)와 중요도는 시스템이 정하므로 쓰지 않는다. '
+        '문장에 "꼭", "가능하면" 같은 말이 있어도 종류와 칸은 그 말과 상관없이 고른다.'
+    ) in TYPED_SYSTEM.splitlines()
+
+
 def test_typed_output_defaults_and_rejects_extra_fields():
     output = TypedOutput()
     assert output.items == output.config_changes == []
