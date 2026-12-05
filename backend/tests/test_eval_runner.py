@@ -323,6 +323,54 @@ def case(id_: str, expected: dict, **extra) -> dict:
     return {"id": id_, "set": "basic", "today": "2026-10-26", "scope": "period", "text": "t", "expected": expected, **extra}
 
 
+def test_expected_input_hardness_ignores_kind_specific_rules():
+    requests = [
+        leave("e01", [15, 16]),
+        R.count("fix", C_, "person", lo=1, people={"ids": ["e02"]}, days={"days": [16]}),
+        R.count("prefer", O_, "person", lo=2, people={"ids": ["e03"]}, days={"weekdays": [5]}, hardness="soft"),
+        R.count("avoid", C_, "person", hi=0, people={"ids": ["e04"]}, days={"kind": "weekend"}, hardness="soft"),
+        {"type": "fixed_assignment", "params": {"employee_id": "e05", "day": 17, "shift": "C"}},
+        NF,
+    ]
+    assert run._expected_input_hardness([run._spec(c) for c in requests]) is None
+
+
+@pytest.mark.parametrize("constraint", [
+    {**PAIR_LE, "hardness": "soft"},
+    R.count("limit", C_, "person", hi=0, people={"ids": ["e01"]}, hardness="soft"),
+    rule({"per": "person", "people": {"ids": ["e01"]}, "days": {"days": [1]}},
+         cmp(cnt(C_, measure="hours"), "ge", 1), hardness="soft"),
+])
+def test_expected_input_hardness_uses_rule_hardness(constraint):
+    assert run._expected_input_hardness([run._spec(constraint)]) == "soft"
+
+
+def test_expected_input_hardness_rejects_mixed_rules():
+    constraints = [PAIR_LE, R.min_off("rest", 1, hardness="soft")]
+    with pytest.raises(ValueError, match="입력 강도가 섞여 있어요"):
+        run._expected_input_hardness([run._spec(c) for c in constraints])
+
+
+def test_validate_dataset_checks_input_hardness():
+    soft = {"status": "ok", "constraints": [{**PAIR_LE, "hardness": "soft"}]}
+    mixed = {"status": "ok", "constraints": [PAIR_LE, R.min_off("rest", 1, hardness="soft")]}
+
+    assert run.validate_dataset([case("a", soft, hardness="soft")]) == []
+    assert run.validate_dataset([case("bad", {"status": "clarify"}, hardness=None)]) == [
+        "bad: hardness 값 None",
+    ]
+    assert run.validate_dataset([case("mixed", mixed)]) == ["mixed: 입력 강도가 섞여 있어요"]
+    assert run.validate_dataset([case("mismatch", soft)]) == [
+        "mismatch: hardness 값 'hard'이 기대 입력 강도 'soft'와 달라요",
+    ]
+
+
+@pytest.mark.parametrize("fields, hardness", [({}, "hard"), ({"hardness": "soft"}, "soft")])
+def test_request_uses_case_input_hardness(fields, hardness):
+    req = run._request(case("a", {"status": "clarify"}, **fields), run._shop())
+    assert req.hardness == hardness
+
+
 def test_validate_dataset_ok():
     cases = [
         case("a", {"status": "ok", "constraints": [leave("e01", [15])]}, holidays=[5]),
@@ -564,6 +612,7 @@ def test_write_results(tmp_path):
     run.write_results(out, run.aggregate(results), results, model="fake-model", by_set=run.aggregate_by_set(results))
     text = out.read_text(encoding="utf-8")
     assert "fake-model" in text and "| a |" in text and "clarify" in text
+    assert "규칙 강도는 입력 토글 값으로 주어집니다." in text.split("## 묶음별 정확도", 1)[0]
 
 
 def test_run_case_config_changes():

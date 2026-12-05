@@ -38,9 +38,12 @@ from pydantic import BaseModel, TypeAdapter, ValidationError  # noqa: E402
 from backend.domain.constants import CARRY_OVER_DAYS, OFF_CODE  # noqa: E402
 from backend.domain.models import (  # noqa: E402
     Balance,
+    Cmp,
     ConstraintSpec,
     Count,
+    Days,
     Employee,
+    Hardness,
     People,
     Period,
     ScheduleRequest,
@@ -49,6 +52,7 @@ from backend.domain.models import (  # noqa: E402
     TranslateContext,
     TranslateRequest,
     ShopConfig,
+    ValueRef,
     cond_cmps,
     rule_counts,
 )
@@ -314,6 +318,40 @@ def score_config_changes(expected: list, actual: list) -> tuple[int, int, int]:
 # --- 데이터셋 검증 ---
 
 
+def _expected_input_hardness(constraints: list[ConstraintSpec]) -> Hardness | None:
+    """종류가 강도를 정하는 규칙을 빼고 기대 규칙에서 입력 토글 값을 찾는다."""
+    hardnesses: set[Hardness] = set()
+    for spec in constraints:
+        if spec.type == "fixed_assignment" or isinstance(spec.body, Balance):
+            continue
+        body = spec.body
+        each, then = body.for_each, body.then
+        if (
+            each.per == "person"
+            and len(each.people.ids or []) == 1
+            and each.days != Days()
+            and body.when is None
+            and isinstance(then, Cmp)
+            and then.left.measure == "count"
+            and then.left.who is None
+            and then.left.days == Days()
+            and then.left.offset is None
+        ):
+            amount = spec.values[then.right.value].value if isinstance(then.right, ValueRef) else then.right
+            shifts = then.left.shifts
+            if shifts.not_in == [OFF_CODE] and then.op == "le" and amount == 0:
+                continue  # 휴가
+            if len(shifts.in_ or []) == 1:
+                if then.op == "ge" and isinstance(amount, float) and amount > 0:
+                    continue  # 고정 또는 희망
+                if then.op == "le" and amount == 0 and spec.hardness == "soft":
+                    continue  # 기피
+        hardnesses.add(spec.hardness)
+    if len(hardnesses) > 1:
+        raise ValueError("입력 강도가 섞여 있어요")
+    return next(iter(hardnesses), None)
+
+
 def _people_selectors(spec: Any) -> list[People]:
     if spec.type != "rule":
         return []
@@ -338,6 +376,10 @@ def validate_dataset(cases: list[dict], shop: dict | None = None) -> list[str]:
         status = expected.get("status")
         constraints = expected.get("constraints", [])
         changes = expected.get("config_changes", [])
+        hardness = c.get("hardness", "hard")
+        valid_hardness = hardness in ("hard", "soft")
+        if not valid_hardness:
+            errors.append(f"{cid}: hardness 값 {hardness!r}")
         if c.get("set") not in SETS:
             errors.append(f"{cid}: set 값 {c.get('set')!r}")
         if status not in STATUSES:
@@ -377,6 +419,13 @@ def validate_dataset(cases: list[dict], shop: dict | None = None) -> list[str]:
             msgs = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors(include_input=False))
             errors.append(f"{cid}: {msgs}")
             continue
+        try:
+            expected_hardness = _expected_input_hardness(req.constraints)
+        except ValueError as e:
+            errors.append(f"{cid}: {e}")
+        else:
+            if valid_hardness and expected_hardness is not None and hardness != expected_hardness:
+                errors.append(f"{cid}: hardness 값 {hardness!r}이 기대 입력 강도 {expected_hardness!r}와 달라요")
         for spec in req.constraints:
             tags = {t for sel in _people_selectors(spec) for t in (*(sel.tags or []), *sel.exclude_tags)}
             if tags - known_tags:
@@ -704,6 +753,7 @@ def write_results(
         "",
         f"- 실행 시각: {now}",
         f"- 모델: `{model}`",
+        "- 규칙 강도는 입력 토글 값으로 주어집니다. 강도를 LLM이 추측하던 이전 결과와 점수를 직접 비교하지 않습니다.",
         f"- 데이터셋: `{dataset}` ({n_cases}개)",
         *([f"- 반복: {repeat}회 (완전 일치율은 평균, 괄호는 최소~최대)"] if repeat > 1 else []),
         f"- 판정: 의미 기준(무작위 근무표 {K_RANDOM}개 + 기대 규칙의 세기마다 세는 칸을 뒤집은 근무표 {FLIPS_PER_COUNT}개, 시드 {SEED}, "
