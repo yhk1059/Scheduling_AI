@@ -155,7 +155,7 @@ PERSON_TYPES = [
             }),
             ("7일 중 하루는 꼭 쉬게", {
                 "type": "consecutive", "source_text": "7일 중 하루는 꼭 쉬게",
-                "mode": "min_off", "n": 7, "k": 1, "hardness": "hard",
+                "mode": "min_off", "n": 7, "k": 1,
             }),
         ],
         model=ConsecutiveSlots,
@@ -181,7 +181,7 @@ PERSON_TYPES = [
             }),
             ("마감 끝나면 다음 날은 무조건 쉬게", {
                 "type": "next_day", "source_text": "마감 끝나면 다음 날은 무조건 쉬게",
-                "first": {"in": ["C"]}, "only_after_run": True, "hardness": "hard",
+                "first": {"in": ["C"]}, "only_after_run": True,
             }),
             ("마감이 끝나면 2일 쉬게", {
                 "type": "next_day", "source_text": "마감이 끝나면 2일 쉬게",

@@ -13,7 +13,7 @@ from backend.solver.evaluate import evaluate_rule
 
 @pytest.fixture
 def context():
-    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [])
+    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [], hardness="hard")
 
 
 def slots(rule_type, sentence="", **fields):
@@ -44,17 +44,17 @@ def from_prompt(context, sentence):
     ("5일 넘게 연속 근무 안 하게", "consecutive", {"mode": "max_run", "n": 5}),
     ("마감은 3일 넘게 연속으로 하지 않게", "consecutive",
      {"mode": "max_run", "n": 3, "shifts": {"in": ["C"]}}),
-    ("7일 중 하루는 꼭 쉬게", "consecutive", {"mode": "min_off", "n": 7, "k": 1, "hardness": "hard"}),
-    ("마감 끝나면 다음 날은 무조건 쉬게", "next_day", {"first": {"in": ["C"]}, "hardness": "hard"}),
+    ("7일 중 하루는 꼭 쉬게", "consecutive", {"mode": "min_off", "n": 7, "k": 1}),
+    ("마감 끝나면 다음 날은 무조건 쉬게", "next_day", {"first": {"in": ["C"]}}),
     ("마감이 끝나면 2일 쉬게", "next_day", {"first": {"in": ["C"]}, "span": 2}),
     ("e01 15~17일 휴가", "cell_request",
-     {"kind": "leave", "employee": "e01", "days": {"days": [15, 16, 17]}, "hardness": "soft"}),
+     {"kind": "leave", "employee": "e01", "days": {"days": [15, 16, 17]}}),
     ("e02 20일 오픈 희망", "cell_request",
-     {"kind": "prefer", "employee": "e02", "days": {"days": [20]}, "shift": "A", "hardness": "hard"}),
+     {"kind": "prefer", "employee": "e02", "days": {"days": [20]}, "shift": "A"}),
     ("e02 주말 마감은 빼 주세요", "cell_request",
      {"kind": "avoid", "employee": "e02", "days": {"kind": "weekend"}, "shift": "C"}),
     ("e03 25일 마감으로 고정", "cell_request",
-     {"kind": "fix", "employee": "e03", "days": {"days": [25]}, "shift": "C", "hardness": "soft"}),
+     {"kind": "fix", "employee": "e03", "days": {"days": [25]}, "shift": "C"}),
 ])
 def test_conversion_matches_prompt(context, sentence, kind, fields):
     assert convert(context, kind, sentence, **fields) == from_prompt(context, sentence)
@@ -143,7 +143,7 @@ def test_next_day_rejects_invalid_first_or_span(context, first, span):
     ("일요일 마감 다음 월요일은 휴무", {"weekdays": [6]}),
 ])
 def test_next_day_matches_prompt_violations(sentence, fields):
-    context = TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=7), [])
+    context = TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=7), [], hardness="hard")
     request = ScheduleRequest(
         config=context.config, period=context.period, input_version=1,
         employees=[Employee(id="e01", name="직원 1"), Employee(id="e02", name="직원 2")],
@@ -173,11 +173,11 @@ def test_next_day_matches_prompt_violations(sentence, fields):
     ({"kind": "holiday"}, 1),
     ({"kind": "weekend", "weekdays": [2, 6], "days": [3, 3, 6]}, 1),
 ])
-def test_cell_request_counts_selected_days_and_keeps_priority(days, total):
-    context = TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-02", length=7), [3])
-    rule = convert(context, "cell_request", employee="e01", kind="prefer", days=days, shift="A", priority="high")
+def test_cell_request_counts_selected_days_and_uses_default_priority(days, total):
+    context = TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-02", length=7), [3], hardness="hard")
+    rule = convert(context, "cell_request", employee="e01", kind="prefer", days=days, shift="A")
     assert rule.values["min"].value == total
-    assert rule.priority == "high"
+    assert rule.priority == "normal"
 
 
 @pytest.mark.parametrize("request_kind", ["leave", "fix", "prefer", "avoid"])

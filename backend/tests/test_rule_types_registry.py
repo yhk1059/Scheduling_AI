@@ -16,7 +16,7 @@ from backend.rule_types.base import Amount
 
 @pytest.fixture
 def context():
-    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [])
+    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [], hardness="hard")
 
 
 def test_registry_names_and_bundles():
@@ -47,7 +47,26 @@ def test_registry_examples(name, context):
         assert item.source_text == sentence
         drafts = to_rule_drafts(item, context)
         assert drafts
-        for draft in drafts:
+        for field, value in (("hardness", "hard"), ("priority", "high")):
+            with pytest.raises(ValidationError, match="extra_forbidden"):
+                entry.model.model_validate(resolve_dates({**slots, field: value}, context.period))
+
+
+@pytest.mark.parametrize("name", list(REGISTRY))
+@pytest.mark.parametrize("hardness", ["hard", "soft"])
+def test_registry_drafts_use_request_hardness_or_type_override(name, hardness, context):
+    context = replace(context, hardness=hardness)
+    entry = REGISTRY[name]
+    for _, slots in entry.examples:
+        item = entry.model.model_validate(resolve_dates(slots, context.period))
+        expected = hardness
+        if name == "balance":
+            expected = "soft"
+        elif name == "cell_request":
+            expected = "hard" if item.kind in ("leave", "fix") else "soft"
+        for draft in to_rule_drafts(item, context):
+            assert draft["hardness"] == expected
+            assert "priority" not in draft
             Rule.model_validate({**draft, "type": "rule", "id": "x", "scope": "shop"})
 
 

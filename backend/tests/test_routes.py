@@ -99,6 +99,7 @@ def translate_body(text: str = "이영희 15~17일 휴가") -> dict:
     return {
         "text": text,
         "scope": "period",
+        "hardness": "hard",
         "context": {"config": DEN_CONFIG, "employees": data["employees"], "period": data["period"], "holidays": [5], "today": "2026-10-26"},
         "input_version": 9,
     }

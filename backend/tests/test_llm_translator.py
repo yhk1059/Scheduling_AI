@@ -12,6 +12,7 @@ from backend.domain import constants
 from backend.domain.models import (
     DEFAULT_CONFIG,
     Employee,
+    Hardness,
     Period,
     Rule,
     TranslateClarify,
@@ -43,10 +44,11 @@ NOV = Period(start_date=date(2026, 11, 1), length=30)
 CROSS = Period(start_date=date(2026, 11, 23), length=14)  # 11/23(월) ~ 12/6(일)
 
 
-def request(text: str, scope: str = "period", period: Period = NOV, holidays: list[int] | None = None, today: date = date(2026, 10, 26)) -> TranslateRequest:
+def request(text: str, scope: str = "period", period: Period = NOV, holidays: list[int] | None = None, today: date = date(2026, 10, 26), *, hardness: Hardness = "hard") -> TranslateRequest:
     return TranslateRequest(
         text=text,
         scope=scope,
+        hardness=hardness,
         context=TranslateContext(config=DEFAULT_CONFIG, employees=EMPLOYEES, period=period, holidays=[5] if holidays is None else holidays, today=today),
         input_version=7,
     )
@@ -203,7 +205,7 @@ def test_context_cross_month_period():
     assert context["weekend_and_holiday_days"] == [6, 7, 13, 14]
 
 
-def test_translate_rules_with_hardness_and_priority():
+def test_expression_ignores_llm_hardness_and_priority():
     max_work = rule(
         {"per": "person_window", "window": 6},
         cmp(n(NOT_OFF), "le", {"value": "max_len"}),
@@ -221,29 +223,48 @@ def test_translate_rules_with_hardness_and_priority():
     assert isinstance(a, Rule) and isinstance(b, Rule)
     assert (a.type, a.hardness, a.scope, a.enabled, a.default) == ("rule", "hard", "shop", True, False)
     assert a.body.when.all[0].left.offset == (0, 0)
-    assert (b.hardness, b.priority, b.weight) == ("soft", "high", constants.PRIORITY_WEIGHTS["high"])
+    assert (b.hardness, b.priority, b.weight) == ("hard", "normal", constants.PRIORITY_WEIGHTS["normal"])
     assert b.values["max_len"].value == 5 and b.values["max_len"].label == "최대 연속 근무"
     assert len(a.id) == 8 and a.id != b.id
     assert len(client.calls) == 1
 
 
-def test_default_hardness_and_priority():
+def test_expression_balance_is_soft_and_other_rule_uses_soft_request():
     forbid = rule({"per": "person_day"}, {"any": [cmp(n(C, offset=[0, 0]), "eq", 0), cmp(n(A, offset=[1, 1]), "eq", 0)]})
-    client = FakeClient(ok({"rules": [CLOSE_FAIR, forbid]}))
-    res = translate_expression(request("마감 고르게, 마감 다음 오픈 금지", "shop"), client)
+    client = FakeClient(ok({"rules": [CLOSE_FAIR | {"hardness": "hard", "priority": "high"}, forbid | {"hardness": "hard"}]}))
+    res = translate_expression(request("마감 고르게, 마감 다음 오픈 금지", "shop", hardness="soft"), client)
     nf, fs = res.constraints
     assert (nf.body.kind, nf.hardness, nf.priority, nf.weight) == ("balance", "soft", "low", constants.PRIORITY_WEIGHTS["low"])
-    assert (fs.body.kind, fs.hardness, fs.priority) == ("require", "hard", "normal")
+    assert (fs.body.kind, fs.hardness, fs.priority) == ("require", "soft", "normal")
 
 
 def test_leave_rule_and_pseudonym_restored():
-    client = FakeClient(ok({"rules": [leave("e01", ["2026-11-15", "2026-11-16", "2026-11-17"], "e01 15~17일 휴가")]}))
-    res = translate_expression(request("이영희 15~17일 휴가"), client)
+    draft = leave("e01", ["2026-11-15", "2026-11-16", "2026-11-17"], "e01 15~17일 휴가")
+    client = FakeClient(ok({"rules": [draft | {"hardness": "soft", "priority": "high"}]}))
+    res = translate_expression(request("이영희 15~17일 휴가", hardness="soft"), client)
     (r,) = res.constraints
     assert r.type == "rule" and r.hardness == "hard" and r.scope == "period"
     assert r.body.for_each.people.ids == ["e01"] and r.values["max"].value == 0
     assert r.body.for_each.days.days == [15, 16, 17]
+    assert r.priority == "normal"
     assert r.source_text == "이영희 15~17일 휴가"  # 가명 복원
+
+
+@pytest.mark.parametrize(("for_each", "left", "op", "right"), [
+    ({"people": {"ids": ["e01", "e02"]}}, n(NOT_OFF), "le", 0),
+    ({}, n(NOT_OFF), "eq", 0),
+    ({}, n(NOT_OFF, measure="hours"), "le", 0),
+    ({}, n(NOT_OFF, days={"kind": "weekend"}), "le", 0),
+    ({}, n(NOT_OFF, who={"ids": ["e01"]}), "le", 0),
+    ({}, n(NOT_OFF), "le", 1),
+    ({}, n(C), "le", 0),
+])
+def test_expression_leaves_similar_rules_at_request_hardness(for_each, left, op, right):
+    scope = {"per": "person", "people": {"ids": ["e01"]}, **for_each}
+    draft = rule(scope, cmp(left, op, right), hardness="hard")
+    client = FakeClient(ok({"rules": [draft]}))
+    result = translate_expression(request("근무 제한", hardness="soft"), client)
+    assert result.constraints[0].hardness == "soft"
 
 
 ALL_EXAMPLES = TRANSLATE_EXAMPLES + TIME_WINDOW_EXAMPLES

@@ -517,7 +517,7 @@ def test_run_cases_aggregates(monkeypatch):
     ]
     client = FakeClient(
         ok({"rules": [BAD_RULE]}),  # 스키마 위반 → 재시도
-        ok({"rules": [leave_llm("e01", [16, 15]), NF_DRAFT]}),
+        ok({"rules": [leave_llm("e01", [16, 15]), draft(R.balance("nf", {"in": ["A"]}))]}),
         ok({"unsupported_reason": "템플릿 없음"}),
     )
     results = run.run_cases(cases, client)

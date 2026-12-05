@@ -60,8 +60,7 @@ def _cell_request(item: CellRequestSlots, ctx: TypeContext) -> list[dict]:
     body = Require(
         kind="require", for_each=ForEach(per="person", people=People(ids=[item.employee]), days=item.days), then=then,
     )
-    hardness = "hard" if item.kind in ("leave", "fix") else "soft"
-    return [{**rule_draft(item, body, values), "hardness": hardness}]
+    return [rule_draft(item, body, values)]
 
 
 REQUEST_TYPES = [

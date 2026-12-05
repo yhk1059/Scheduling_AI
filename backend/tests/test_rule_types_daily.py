@@ -8,7 +8,7 @@ from backend.rule_types import REGISTRY, NeedsClarification, TypeContext, to_rul
 
 @pytest.fixture
 def context():
-    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [])
+    return TypeContext(DEFAULT_CONFIG, Period(start_date="2026-11-01", length=30), [], hardness="hard")
 
 
 def drafts(context, kind, sentence, **slots):
@@ -26,7 +26,7 @@ def test_staffing_range_matches_prompt(context):
                      amount={"min": 1, "max": 2})
     [expected] = dict(TRANSLATE_EXAMPLES)[sentence]["rules"]
     assert draft["source_text"] == sentence
-    assert "hardness" not in draft and "priority" not in draft
+    assert draft["hardness"] == "hard" and "priority" not in draft
     assert as_rule(draft, sentence) == as_rule(expected, sentence)
 
 
@@ -38,10 +38,9 @@ def test_staffing_range_matches_prompt(context):
 def test_staffing_single_comparison(context, amount, op, name, label):
     sentence = "금요일 미들 리더 인원"
     [draft] = drafts(context, "staffing", sentence, days={"weekdays": [4], "days": [6]},
-                     shifts={"in": ["M"]}, who={"tags": ["리더"]}, amount=amount,
-                     hardness="soft", priority="high")
+                     shifts={"in": ["M"]}, who={"tags": ["리더"]}, amount=amount)
     expected = {
-        "hardness": "soft", "priority": "high", "values": {name: {"value": 2, "label": label}},
+        "hardness": "hard", "values": {name: {"value": 2, "label": label}},
         "body": {
             "kind": "require", "for_each": {"per": "day", "days": {"weekdays": [4], "days": [6]}},
             "then": {"left": {"shifts": {"in": ["M"]}, "who": {"tags": ["리더"]}},
@@ -70,7 +69,7 @@ def test_time_window_reuses_repeated_sets_and_excludes_inactive_and_composite(co
         ShiftDef(code="X", name="이전 근무조", hours=2, start="09:30", end="11:30", active=False),
         ShiftDef(code="AC", name="더블", hours=12, parts=["A", "C"]),
     ]
-    context = TypeContext(ShopConfig(shifts=shifts), context.period, [])
+    context = TypeContext(ShopConfig(shifts=shifts), context.period, [], hardness="hard")
     actual = drafts(context, "time_window_staffing", "평일 9~13시 리더 1명", start="09:00", end="13:00",
                     amount={"exact": 1}, who={"tags": ["리더"]}, days={"kind": "weekday"})
     rules = [as_rule(draft, draft["source_text"]) for draft in actual]
@@ -81,7 +80,7 @@ def test_time_window_reuses_repeated_sets_and_excludes_inactive_and_composite(co
 
 def test_time_window_reports_uncovered_segments(context):
     a, _, c, off = context.config.shifts
-    context = TypeContext(ShopConfig(shifts=[a, c, off]), context.period, [])
+    context = TypeContext(ShopConfig(shifts=[a, c, off]), context.period, [], hardness="hard")
     with pytest.raises(NeedsClarification) as exc:
         drafts(context, "time_window_staffing", "8~18시 1명", start="08:00", end="18:00", amount={"min": 1})
     assert "08:00~09:00" in exc.value.question

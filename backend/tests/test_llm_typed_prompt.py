@@ -43,6 +43,8 @@ def test_typed_tool_schema():
     serialized = json.dumps(TYPED_TOOL)
     assert '"discriminator"' not in serialized
     assert '"title"' not in serialized
+    assert '"hardness"' not in serialized
+    assert '"priority"' not in serialized
 
 
 def test_typed_output_defaults_and_rejects_extra_fields():

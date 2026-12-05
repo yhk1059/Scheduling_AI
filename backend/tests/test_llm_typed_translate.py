@@ -25,7 +25,7 @@ RETRY_CALLS = 1 + LLM_MAX_RETRIES
 
 
 def test_staffing_uses_registry_and_restores_source_text(caplog):
-    req = request("이영희와 함께 일할 평일 오픈 2명", scope="shop")
+    req = request("이영희와 함께 일할 평일 오픈 2명", scope="shop", hardness="soft")
     payload = {"items": [STAFFING]}
     client = FakeClient(ok(payload))
     with caplog.at_level(logging.INFO, logger="backend.llm.translator"):
@@ -35,12 +35,12 @@ def test_staffing_uses_registry_and_restores_source_text(caplog):
     (rule,) = result.constraints
     assert rule.id and rule.scope == "shop" and rule.enabled
     assert rule.source_text == req.text
-    context = TypeContext(req.context.config, req.context.period, req.context.holidays)
+    context = TypeContext(req.context.config, req.context.period, req.context.holidays, hardness=req.hardness)
     (item,) = TypedOutput.model_validate(payload).items
     (draft,) = to_rule_drafts(item, context)
     expected = Rule.model_validate(draft | {"type": "rule", "id": rule.id, "scope": "shop"})
     assert rule.body == expected.body and rule.values == expected.values
-    assert (rule.hardness, rule.priority) == ("hard", "normal")
+    assert (rule.hardness, rule.priority) == ("soft", "normal")
     (call,) = client.calls
     assert call["tool"] == TYPED_TOOL and call["system"] == TYPED_SYSTEM
     message = call["messages"][0]["content"]
@@ -70,8 +70,8 @@ def test_multiple_items_can_use_added_shift():
 
 
 def test_calendar_date_resolves_across_month_boundary_and_leave_is_hard():
-    client = FakeClient(ok({"items": [LEAVE | {"hardness": "soft"}]}))
-    result = translate(request("이영희 12월 1일 휴가", period=CROSS), client)
+    client = FakeClient(ok({"items": [LEAVE]}))
+    result = translate(request("이영희 12월 1일 휴가", period=CROSS, hardness="soft"), client)
 
     assert isinstance(result, TranslateOk)
     (rule,) = result.constraints
@@ -111,10 +111,11 @@ def test_no_fit_calls_expression_tool(caplog):
     }
     client = FakeClient(ok({"no_fit": True}), ok({"rules": [draft]}))
     with caplog.at_level(logging.INFO, logger="backend.llm.translator"):
-        result = translate(request("평일 오픈 2명"), client)
+        result = translate(request("평일 오픈 2명", hardness="soft"), client)
 
     assert isinstance(result, TranslateOk)
     assert result.constraints[0].source_text == "평일 오픈 2명"
+    assert result.constraints[0].hardness == "soft"
     assert [call["tool"] for call in client.calls] == [TYPED_TOOL, TRANSLATE_TOOL]
     assert caplog.messages == ["translate path=fallback"]
 

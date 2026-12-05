@@ -365,11 +365,15 @@ def test_translate_models():
         {
             "text": "나이트 다음 날은 무조건 쉬게",
             "scope": "shop",
+            "hardness": "soft",
             "context": {"employees": employees(), "period": {"start_date": "2026-11-01", "length": 30}, "holidays": [], "today": "2026-10-26"},
             "input_version": 5,
         }
     )
     assert req.context.today.isoformat() == "2026-10-26"
+    assert req.hardness == "soft"
+    with pytest.raises(ValidationError, match=r"hardness\s+Field required"):
+        TranslateRequest.model_validate(req.model_dump(exclude={"hardness"}))
     adapter = TypeAdapter(TranslateResponse)
     ok = adapter.validate_python({"status": "ok", "input_version": 5, "constraints": [RULES[1]]})
     assert ok.constraints[0].type == "rule"

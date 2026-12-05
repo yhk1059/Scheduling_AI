@@ -311,6 +311,27 @@ def _to_specs(output: TranslatorOutput, req: TranslateRequest) -> list[Rule]:
     return specs
 
 
+def _is_leave_rule(rule: Rule) -> bool:
+    """강도를 제외하고 화면의 휴가 카드와 같은 식 모양을 판정한다."""
+    body = rule.body
+    if not isinstance(body, Require) or body.when is not None or not isinstance(body.then, Cmp):
+        return False
+    count = body.then.left
+    right = body.then.right
+    maximum = rule.values[right.value].value if isinstance(right, ValueRef) else right
+    return (
+        body.for_each.per == "person"
+        and len(body.for_each.people.ids or []) == 1
+        and count.who is None
+        and count.days == Days()
+        and count.offset is None
+        and count.measure == "count"
+        and count.shifts.not_in == [OFF_CODE]
+        and body.then.op == "le"
+        and maximum == 0
+    )
+
+
 def _parse(result: ToolCallResult, req: TranslateRequest) -> TranslateResult:
     if result.stop_reason == "max_tokens":
         raise _OutputError("응답이 max_tokens에서 잘렸습니다. 더 짧게 다시 제출하세요.")
@@ -330,9 +351,18 @@ def _parse(result: ToolCallResult, req: TranslateRequest) -> TranslateResult:
     if not output.rules and not output.config_changes:
         return TranslateClarify(status="clarify", input_version=v, question=_EMPTY_QUESTION)
 
-    specs = _to_specs(output, req)
-    for spec in specs:
-        spec.source_text = restore(spec.source_text, employees)
+    specs = []
+    for spec in _to_specs(output, req):
+        if isinstance(spec.body, Balance):
+            hardness = "soft"
+        elif _is_leave_rule(spec):
+            hardness = "hard"
+        else:
+            hardness = req.hardness
+        data = spec.model_dump(exclude={"hardness", "priority"})
+        specs.append(Rule.model_validate({
+            **data, "hardness": hardness, "source_text": restore(spec.source_text, employees),
+        }))
     return TranslateOk(status="ok", input_version=v, constraints=specs, config_changes=output.config_changes)
 
 
@@ -383,7 +413,7 @@ def _parse_typed(result: ToolCallResult, req: TranslateRequest) -> TranslateResu
         return TranslateClarify(status="clarify", input_version=v, question=_EMPTY_QUESTION)
 
     config, _ = _apply_config_changes(output.config_changes, ctx.config)
-    type_context = TypeContext(config=config or ctx.config, period=ctx.period, holidays=ctx.holidays)
+    type_context = TypeContext(config=config or ctx.config, period=ctx.period, holidays=ctx.holidays, hardness=req.hardness)
     try:
         drafts = [RuleDraft.model_validate(draft) for item in output.items for draft in to_rule_drafts(item, type_context)]
     except NeedsClarification as e:

@@ -5,7 +5,7 @@ from typing import Literal, Self
 from pydantic import model_validator
 
 from backend.domain.constants import OFF_CODE
-from backend.domain.models import Balance, Cmp, Count, Days, ForEach, People, Require, Shifts, Value, ValueRef
+from backend.domain.models import Balance, Cmp, Count, Days, ForEach, People, Require, Shifts
 
 from .base import RuleType, SlotBase, TypeContext, rule_draft
 
@@ -55,12 +55,7 @@ def _balance(item: BalanceSlots, _ctx: TypeContext) -> list[dict]:
         kind="balance", people=item.people, days=item.days, shifts=item.shifts,
         measure=item.measure, with_history=item.with_history,
     )
-    values = {}
-    if item.hardness == "hard":
-        max_gap = 1 if item.max_gap is None else item.max_gap
-        values["max_gap"] = Value(value=max_gap, label="최대 차이")
-        body.max_gap = ValueRef(value="max_gap")
-    return [rule_draft(item, body, values)]
+    return [rule_draft(item, body, {})]
 
 
 BETWEEN_TYPES = [
@@ -85,7 +80,7 @@ BETWEEN_TYPES = [
             }),
             ("가능하면 하루에 e01과 e02 중 최대 한 명만 출근하도록 배정해 주세요", {
                 "type": "pair", "source_text": "가능하면 하루에 e01과 e02 중 최대 한 명만 출근하도록 배정해 주세요",
-                "a": "e01", "b": "e02", "mode": "apart", "hardness": "soft",
+                "a": "e01", "b": "e02", "mode": "apart",
             }),
         ],
         model=PairSlots,
@@ -110,7 +105,7 @@ BETWEEN_TYPES = [
             }),
             ("주말·공휴일 근무는 차이가 1번을 넘지 않게 무조건 고르게", {
                 "type": "balance", "source_text": "주말·공휴일 근무는 차이가 1번을 넘지 않게 무조건 고르게",
-                "days": {"kind": "weekend"}, "shifts": {"not_in": [OFF_CODE]}, "hardness": "hard", "max_gap": 1,
+                "days": {"kind": "weekend"}, "shifts": {"not_in": [OFF_CODE]}, "max_gap": 1,
             }),
         ],
         model=BalanceSlots,

@@ -457,6 +457,7 @@ def _request(case: dict, shop: dict) -> TranslateRequest:
     return TranslateRequest(
         text=case["text"],
         scope=case["scope"],
+        hardness=case.get("hardness", "hard"),
         context=TranslateContext(
             config=shop["config"],
             employees=[Employee(**n) for n in shop["employees"]],

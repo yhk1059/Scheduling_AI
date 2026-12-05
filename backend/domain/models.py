@@ -596,6 +596,7 @@ class TranslateContext(_Strict):
 class TranslateRequest(_Strict):
     text: str
     scope: Scope
+    hardness: Hardness
     context: TranslateContext
     input_version: int
 

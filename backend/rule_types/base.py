@@ -12,7 +12,6 @@ from backend.domain.models import (
     Count,
     Hardness,
     Period,
-    Priority,
     Require,
     ShopConfig,
     Value,
@@ -28,8 +27,6 @@ class SlotBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: str
-    hardness: Hardness | None = None
-    priority: Priority | None = None
     source_text: str
 
 
@@ -56,6 +53,7 @@ class TypeContext:
     config: ShopConfig
     period: Period
     holidays: list[int]
+    hardness: Hardness
 
 
 class NeedsClarification(Exception):
@@ -93,10 +91,20 @@ def fill_defaults(item: SlotBase, ctx: TypeContext) -> SlotBase:
 
 
 def to_rule_drafts(item: SlotBase, ctx: TypeContext) -> list[dict]:
-    """해석 칸을 채운 뒤 등록된 변환 함수로 규칙 식을 만든다."""
+    """해석 칸을 채워 식을 만들고 종류와 요청에 따라 강도를 붙인다."""
     from .registry import REGISTRY
+    from .request import CellRequestSlots
 
-    return REGISTRY[item.type].to_rules(fill_defaults(item, ctx), ctx)
+    if isinstance(item, CellRequestSlots):
+        hardness = "hard" if item.kind in ("leave", "fix") else "soft"
+    elif item.type == "balance":
+        hardness = "soft"
+    else:
+        hardness = ctx.hardness
+    return [
+        {**draft, "hardness": hardness}
+        for draft in REGISTRY[item.type].to_rules(fill_defaults(item, ctx), ctx)
+    ]
 
 
 def compare_amount(
@@ -123,7 +131,7 @@ def compare_amount(
 def rule_draft(item: SlotBase, body: Require | Balance, values: dict[str, Value]) -> dict:
     """서버가 규칙의 id와 범위를 붙이기 전의 변환 결과를 만든다."""
     return {
-        **item.model_dump(include={"hardness", "priority", "source_text"}, exclude_none=True),
+        "source_text": item.source_text,
         "values": {name: value.model_dump() for name, value in values.items()},
         "body": body.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_unset=True),
     }
