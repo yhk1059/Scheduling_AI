@@ -191,3 +191,14 @@ def test_cell_request_rejects_empty_date_selection(context, request_kind):
 def test_cell_request_validates_shift_presence(kind, shift):
     with pytest.raises(ValidationError):
         slots("cell_request", employee="e01", kind=kind, days={}, shift=shift)
+
+
+@pytest.mark.parametrize(("kind", "op", "key", "label", "value"), [
+    ("prefer", "ge", "min", "최소 휴무 일수", 4),
+    ("avoid", "le", "max", "최대 휴무 일수", 0),
+])
+def test_cell_request_off_day_preference(context, kind, op, key, label, value):
+    rule = convert(context, "cell_request", employee="e01", kind=kind, shift="O", days={"weekdays": [4]})
+    assert rule.hardness == "soft"
+    assert rule.body.then.left.shifts.in_ == ["O"]
+    assert (rule.body.then.op, rule.values[key].value, rule.values[key].label) == (op, value, label)

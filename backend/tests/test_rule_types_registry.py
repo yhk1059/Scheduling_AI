@@ -126,3 +126,10 @@ def test_criteria_avoid_shop_words_and_sentences(name):
         assert "“" not in text and "”" not in text
         for quoted in re.findall(r'"([^"]*)"', text):
             assert len(quoted) <= 12, quoted
+
+
+def test_cell_request_shows_off_day_preference_example():
+    assert any(
+        slots["kind"] == "prefer" and slots["shift"] == OFF_CODE
+        for _, slots in REGISTRY["cell_request"].examples
+    )

@@ -49,12 +49,13 @@ def _cell_request(item: CellRequestSlots, ctx: TypeContext) -> list[dict]:
 
     shifts = Shifts(not_in=[OFF_CODE]) if item.shift is None else Shifts(in_=[item.shift])
     count = Count(shifts=shifts)
+    unit = "휴무 일수" if item.shift == OFF_CODE else "횟수"
     if item.kind in ("fix", "prefer"):
         then = Cmp(left=count, op="ge", right=ValueRef(value="min"))
-        values = {"min": Value(value=day_count, label="최소 횟수")}
+        values = {"min": Value(value=day_count, label=f"최소 {unit}")}
     else:
         then = Cmp(left=count, op="le", right=ValueRef(value="max"))
-        values = {"max": Value(value=0, label="최대 횟수")}
+        values = {"max": Value(value=0, label=f"최대 {unit}")}
 
     body = Require(
         kind="require", for_each=ForEach(per="person", people=People(ids=[item.employee]), days=item.days), then=then,
@@ -68,8 +69,8 @@ REQUEST_TYPES = [
         name="cell_request",
         bundle="request",
         title="휴가·고정·희망·기피",
-        description="직원 한 명이 고른 날에 쉬거나 특정 근무조에 배정되거나 빠지길 요청해요. 휴가만 shift를 비우고 고정·희망·기피는 근무 코드를 적어요.",
-        pick_when="직원 한 명이 날짜·요일·주말로 고른 날에 쉬거나(휴가, 휴무 희망), 어떤 근무로 고정되거나, 어떤 근무를 희망·기피한다는 말이에요.",
+        description="직원 한 명이 고른 날에 쉬거나 특정 근무조에 배정되거나 빠지길 요청해요. 휴가만 shift를 비우고 고정·희망·기피는 근무 코드를 적어요. 반드시 쉬는 휴가는 leave, 쉬기를 바라는 휴무 희망은 prefer에 휴무 코드 O를 적어요.",
+        pick_when="직원 한 명이 날짜·요일·주말로 고른 날에 쉬거나(반드시 쉬는 휴가, 쉬기를 바라는 휴무 희망), 어떤 근무로 고정되거나, 어떤 근무를 희망·기피한다는 말이에요.",
         not_when=[
             ("personal_limit", "날을 고르지 않고 그 직원의 횟수·시간을 제한하거나 어떤 근무를 아예 빼요"),
             ("clarify", "이번 요청이 아니라 평소 일할 수 있는 요일·시간을 말해요"),
@@ -90,6 +91,10 @@ REQUEST_TYPES = [
             ("e03 25일 마감으로 고정", {
                 "type": "cell_request", "source_text": "e03 25일 마감으로 고정", "employee": "e03", "kind": "fix",
                 "days": {"dates": ["2026-11-25"]}, "shift": "C",
+            }),
+            ("e04 토요일마다 휴무 희망", {
+                "type": "cell_request", "source_text": "e04 토요일마다 휴무 희망", "employee": "e04", "kind": "prefer",
+                "days": {"weekdays": [5]}, "shift": "O",
             }),
         ],
         model=CellRequestSlots,
