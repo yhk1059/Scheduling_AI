@@ -68,11 +68,11 @@ scripts/              # harness 전용 + seed.ts(수동 테스트 시드), dinin
 
 ## 데이터 흐름
 ```
-규칙 입력:  UI → POST /api/py/translate → 가명 치환 → LLM(tool로 종류 고르기·칸 채우기)
+규칙 입력:  UI → POST /api/py/translate(입력 토글의 hardness 포함) → 가명 치환 → LLM(tool로 종류 고르기·칸 채우기)
            → 달력 날짜를 기간 인덱스로 변환 → Pydantic 칸 검증
              종류가 있으면 → 등록부에서 규칙 식으로 변환 → Pydantic·참조·빈 대상·모순 검증(종류 경로 재시도 ≤2)
              맞는 종류가 없으면(no_fit) → 이전 번역기(LLM이 규칙 식 직접 작성)로 한 번 번역하고 검증
-           → 규칙마다 예시 판정(routes가 solver.evaluate로 샘플 근무표의 위반 ≤3)
+           → 서버가 요청의 강도와 규칙 종류로 초기 강도를 정하고 기본 중요도를 적용(ADR-032) → 규칙마다 예시 판정(routes가 solver.evaluate로 샘플 근무표의 위반 ≤3)
            → 규칙 카드(결정적 문장 + 예시) + 설정 변경 카드 → 사용자 [적용] → store
 
 생성:      store 전체 → POST /api/py/solve → CP-SAT → ok | infeasible | timeout → UI
@@ -96,7 +96,7 @@ scripts/              # harness 전용 + seed.ts(수동 테스트 시드), dinin
 ## API 계약
 ```
 POST /api/py/translate
-  req: { text, scope: "shop"|"period", context: { config, employees, period, today }, input_version }
+  req: { text, scope: "shop"|"period", hardness: "hard"|"soft", context: { config, employees, period, today }, input_version }
   res: { status: "ok", constraints, config_changes, examples } | { status: "clarify", question } | { status: "unsupported", reason }
        # examples: { 규칙 id: [{ employee_ids, days, cells, detail }] } 규칙마다 ≤ 3
 
