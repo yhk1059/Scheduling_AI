@@ -4,7 +4,7 @@
 
 **[바로 체험하기](https://optimize-schedule-ai.vercel.app/demo)** · [서비스 열기](https://optimize-schedule-ai.vercel.app)
 
-![조건이 부딪혀 막힌 이유와 검증된 해결책](docs/images/infeasible.png)
+![Scheduling AI 첫 화면](docs/images/hero.png)
 
 ## 이렇게 사용해요
 
