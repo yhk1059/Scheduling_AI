@@ -2,7 +2,7 @@
 
 조건을 말로 적으면 근무표가 나오는 매장 근무표 서비스입니다. 막히면 이유와 해결책까지 알려 줍니다.
 
-**[바로 체험하기](https://optimize-schedule-ai.vercel.app/demo)** · [서비스 열기](https://optimize-schedule-ai.vercel.app)
+[서비스 열기](https://optimize-schedule-ai.vercel.app)
 
 ![Scheduling AI 첫 화면](docs/images/hero.png)
 
